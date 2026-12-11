@@ -107,8 +107,8 @@ const rawCalcFootnote = document.getElementById("rawCalcFootnote");
 const formatNum = (num) => (num !== undefined && num !== null ? Number(num).toLocaleString() : "-");
 const formatPts = (num) => {
   if (num === undefined || num === null) return "-";
-  const rounded = Math.round(Number(num) * 10) / 10;
-  return rounded.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const rounded = Math.round(Number(num) * 100) / 100;
+  return rounded.toLocaleString(undefined, { maximumFractionDigits: 2 });
 };
 
 function formatRankDisplay(rank, total) {
@@ -569,6 +569,8 @@ function renderMapMetaBadgesHtml(grp) {
   const pills = [];
   if (grp.gameType === "country_count") {
     pills.push(`<span class="map-meta-pill">🌍 Country</span>`);
+  } else if (grp.gameType === "afr5") {
+    pills.push(`<span class="map-meta-pill">⚡ AFR5</span>`);
   }
   if (grp.seeds.length > 1) {
     pills.push(`<span class="map-meta-pill">${grp.seeds.length} Seeds</span>`);
@@ -656,15 +658,19 @@ function renderTableHeaders(challenges) {
   });
 }
 
+const AFR5_ROUND_WEIGHTS = [0.5, 0.5, 0.5, 0.5, 3, 1];
+
 /**
- * 8. Single-Seed Scoring Helper (supports both 'standard' and 'country_count')
+ * 8. Single-Seed Scoring Helper (supports 'standard', 'country_count', and 'afr5')
  */
 function scoreSingleSeed(pList, gameType = "standard") {
   if (!pList || pList.length === 0) return [];
   const isCountryCount = gameType === "country_count";
+  const isAfr5 = gameType === "afr5";
 
   for (let m = 0; m < 6; m++) {
     const maxScore = isCountryCount ? (m < 5 ? 1 : 5) : (m < 5 ? 5000 : 25000);
+    const weight = isAfr5 ? AFR5_ROUND_WEIGHTS[m] : 1;
 
     pList.forEach((p) => {
       p.points = p.points || [];
@@ -725,7 +731,7 @@ function scoreSingleSeed(pList, gameType = "standard") {
           }
         });
 
-        p.points[m] = ptsInRound;
+        p.points[m] = ptsInRound * weight;
         p.h2h[m] = { wins, ties, losses, zeroed: false };
       }
     });
@@ -1000,7 +1006,8 @@ function renderRawScoresView() {
     rawMapSelectorPills.innerHTML = mapGroups
       .map((grp) => {
         const isSel = grp.mapNumber === selectedRawSeed;
-        const typeIcon = grp.gameType === "country_count" ? " 🌍" : "";
+        const typeIcon =
+          grp.gameType === "country_count" ? " 🌍" : grp.gameType === "afr5" ? " ⚡AFR5" : "";
         const seedTag = grp.seeds.length > 1 ? ` (${grp.seeds.length} Seeds)` : "";
         return `
           <button class="raw-map-pill ${isSel ? "active" : ""}" onclick="selectRawMapSeed(${grp.mapNumber})">
@@ -1015,6 +1022,7 @@ function renderRawScoresView() {
   if (!activeGroup) return;
 
   const isCountry = activeGroup.gameType === "country_count";
+  const isAfr5 = activeGroup.gameType === "afr5";
 
   // 1.1 Seed Selector Pills (visible when selected Map has > 1 seed)
   if (rawSeedSelectorContainer) {
@@ -1148,7 +1156,9 @@ function renderRawScoresView() {
   if (rawCalcFootnote) {
     rawCalcFootnote.textContent = isCountry
       ? "* โหมด Country Count: ไม่มี Phantom Score — ถูกประเทศ (1) เทียบ Head-to-Head ปกติ, ผิดประเทศหรือได้ Total = 0 จะได้ 0 แต้มในรอบนั้นทันที"
-      : "* คำนวณด้วยระบบ Pairwise Head-to-Head (Half-Tie: ชนะ 1 แต้ม, เสมอ 0.5 แต้ม, แพ้ 0 แต้ม) เทียบกับ Phantom Score (บวก 10% ของคะแนนที่ขาด) ของคู่แข่งทุกคนในรอบนั้น";
+      : isAfr5
+        ? "* โหมด AFR5: คำนวณ H2H + Phantom Score (10%) ปกติ แล้วคูณสัดส่วนน้ำหนักรายรอบ [R1–R4: ×0.5 | R5: ×3 | Total: ×1]"
+        : "* คำนวณด้วยระบบ Pairwise Head-to-Head (Half-Tie: ชนะ 1 แต้ม, เสมอ 0.5 แต้ม, แพ้ 0 แต้ม) เทียบกับ Phantom Score (บวก 10% ของคะแนนที่ขาด) ของคู่แข่งทุกคนในรอบนั้น";
   }
 
   if (!resultMap || resultMap.size === 0) {
@@ -1163,17 +1173,20 @@ function renderRawScoresView() {
 
   if (selectedRawSubView === "map") {
     if (rawTableHead) {
+      const rLbl = (idx) => (isAfr5 ? `Round ${idx} (×0.5)` : `Round ${idx}`);
+      const r5Lbl = isAfr5 ? "Round 5 (×3)" : "Round 5";
+      const totLbl = isCountry ? "Total (0-5)" : isAfr5 ? "Total (×1)" : "Total (25k)";
       rawTableHead.innerHTML = `
         <tr>
           <th style="width: 55px;">#</th>
           <th style="text-align: left; padding-left: 12px; width: 170px;">ผู้เล่น (Pseudo)</th>
           <th style="width: 110px; text-align: center;">เวลาที่เล่น</th>
-          <th style="width: 85px;">Round 1</th>
-          <th style="width: 85px;">Round 2</th>
-          <th style="width: 85px;">Round 3</th>
-          <th style="width: 85px;">Round 4</th>
-          <th style="width: 85px;">Round 5</th>
-          <th style="width: 110px; background: #eff6ff; color: #1e3a8a;">${isCountry ? "Total (0-5)" : "Total (25k)"}</th>
+          <th style="width: 85px;">${rLbl(1)}</th>
+          <th style="width: 85px;">${rLbl(2)}</th>
+          <th style="width: 85px;">${rLbl(3)}</th>
+          <th style="width: 85px;">${rLbl(4)}</th>
+          <th style="width: 85px;">${r5Lbl}</th>
+          <th style="width: 110px; background: #eff6ff; color: #1e3a8a;">${totLbl}</th>
           <th style="width: 95px; background: #00247d; color: white;">${activeGroup.seeds.length > 1 ? "Seed Points" : "Map Points"}</th>
         </tr>
       `;
@@ -1248,7 +1261,7 @@ function renderRawScoresView() {
           <th style="width: 110px; text-align: center;">${isCountry ? "ผลทาย" : "คะแนนดิบ (Raw)"}</th>
           <th style="width: 120px; text-align: center; background: #eff6ff; color: #1e3a8a;">${isCountry ? "Phantom" : "Phantom (10%)"}</th>
           <th style="text-align: left; padding-left: 12px;">ผลการเจอกับคู่แข่งอีก ${Math.max(0, playersList.length - 1)} คน (H2H)</th>
-          <th style="width: 110px; text-align: center; background: #00247d; color: white;">แต้มรอบนี้</th>
+          <th style="width: 110px; text-align: center; background: #00247d; color: white;">${isAfr5 ? `แต้มรอบนี้ (×${AFR5_ROUND_WEIGHTS[m]})` : "แต้มรอบนี้"}</th>
         </tr>
       `;
     }

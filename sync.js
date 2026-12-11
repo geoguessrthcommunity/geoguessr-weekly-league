@@ -153,7 +153,12 @@ function getChallengeLabel(challenge) {
   const subSeed = challenge.sub_seed_number || 1;
   const mapName = challenge.name || `Map ${mapNum}`;
   const seedSuffix = challenge.hasMultiSeed || subSeed > 1 ? ` (Seed ${subSeed})` : "";
-  const typeTag = challenge.game_type === "country_count" ? " [Country Count]" : "";
+  const typeTag =
+    challenge.game_type === "country_count"
+      ? " [Country Count]"
+      : challenge.game_type === "afr5"
+        ? " [AFR5]"
+        : "";
   return `Map ${mapNum}${seedSuffix}: ${mapName}${typeTag}`;
 }
 
@@ -350,12 +355,16 @@ async function notifyScoreChanges(challenge, week, newPlayers, updatedPlayers, i
   }
 }
 
+const AFR5_ROUND_WEIGHTS = [0.5, 0.5, 0.5, 0.5, 3, 1];
+
 function scoreSingleSeedSync(pList, gameType = "standard") {
   if (!pList || pList.length === 0) return [];
   const isCountryCount = gameType === "country_count";
+  const isAfr5 = gameType === "afr5";
 
   for (let m = 0; m < 6; m++) {
     const maxScore = isCountryCount ? (m < 5 ? 1 : 5) : (m < 5 ? 5000 : 25000);
+    const weight = isAfr5 ? AFR5_ROUND_WEIGHTS[m] : 1;
 
     pList.forEach((p) => {
       p.points = p.points || [];
@@ -384,7 +393,7 @@ function scoreSingleSeedSync(pList, gameType = "standard") {
             else if (pRaw <= oppPhan && oppRaw <= pPhan) ptsInRound += 0.5;
           }
         });
-        p.points[m] = ptsInRound;
+        p.points[m] = ptsInRound * weight;
       }
     });
   }

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS challenges (
     seed_number INT NOT NULL DEFAULT 1,      -- คงไว้เพื่อความเข้ากันได้ย้อนหลัง (เก็บค่าเดียวกับ map_number)
     map_number INT NOT NULL CHECK (map_number BETWEEN 1 AND 7), -- ลำดับ Map ที่ 1 - 7
     sub_seed_number INT NOT NULL DEFAULT 1 CHECK (sub_seed_number >= 1), -- ลำดับ Seed ย่อยใน Map นั้น (1, 2, ...)
-    game_type TEXT NOT NULL DEFAULT 'standard', -- 'standard' | 'country_count'
+    game_type TEXT NOT NULL DEFAULT 'standard', -- 'standard' | 'country_count' | 'afr5'
     name TEXT NOT NULL DEFAULT '',           -- รายละเอียด เช่น "Map 1 : Europe | NM - 1'"
     token TEXT DEFAULT '',                   -- รหัสโทเคนของ GeoGuessr (เว้นว่างได้ถ้ายังไม่สร้าง)
     url TEXT DEFAULT '',                     -- ลิงก์เต็มของ GeoGuessr Challenge (เว้นว่างได้)
