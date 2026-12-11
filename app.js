@@ -63,10 +63,13 @@ function groupChallengesByMap(challenges) {
         mapNumber: m,
         name: c.name || `Map ${m}`,
         gameType: getGameType(c),
+        description: c.description || "",
         seeds: [],
       });
     }
-    byMap.get(m).seeds.push(c);
+    const grp = byMap.get(m);
+    if (!grp.description && c.description) grp.description = c.description;
+    grp.seeds.push(c);
   });
   return Array.from(byMap.values()).sort((a, b) => a.mapNumber - b.mapNumber);
 }
@@ -579,6 +582,15 @@ function renderMapMetaBadgesHtml(grp) {
   return `<div class="map-meta-badges">${pills.join("")}</div>`;
 }
 
+function renderMapDescBtnHtml(grp) {
+  if (!grp.description || grp.description.trim() === "") return "";
+  return `
+    <button type="button" class="map-info-btn" onclick="openMapDescriptionModal(${grp.mapNumber})" title="คลิกเพื่ออ่านคำอธิบายเกมและกติกาเพิ่มเติม">
+      📖 คำอธิบายเกม
+    </button>
+  `;
+}
+
 /**
  * 6. Render the 7 Map Cards
  */
@@ -599,7 +611,10 @@ function renderMapCards(challenges) {
           <div class="map-desc">${renderFlags(escapeHtml(grp.name))}</div>
           ${renderMapMetaBadgesHtml(grp)}
         </div>
-        ${renderMapLinksHtml(grp.seeds, false)}
+        <div class="map-card-actions">
+          ${renderMapDescBtnHtml(grp)}
+          ${renderMapLinksHtml(grp.seeds, false)}
+        </div>
       </div>
     `
     )
@@ -642,7 +657,10 @@ function renderTableHeaders(challenges) {
             <div class="map-card-desc">${renderFlags(escapeHtml(grp.name))}</div>
             ${renderMapMetaBadgesHtml(grp)}
           </div>
-          ${renderMapLinksHtml(grp.seeds, true)}
+          <div class="map-card-actions">
+            ${renderMapDescBtnHtml(grp)}
+            ${renderMapLinksHtml(grp.seeds, true)}
+          </div>
         </div>
       </th>
     `
@@ -1742,6 +1760,38 @@ window.openPlayerProfile = async function (userId) {
 
 window.closePlayerProfileModal = function () {
   document.getElementById("playerProfileModal")?.classList.remove("open");
+};
+
+function formatDescriptionHtml(text) {
+  if (!text) return "";
+  const escaped = escapeHtml(text);
+  const linked = escaped.replace(
+    /(https?:\/\/[^\s<]+)/g,
+    '<a href="$1" target="_blank" rel="noopener noreferrer" style="color: #0284c7; text-decoration: underline;">$1</a>'
+  );
+  return renderFlags(linked).replace(/\r?\n/g, "<br>");
+}
+
+window.openMapDescriptionModal = function (mapNum) {
+  const modal = document.getElementById("mapDescriptionModal");
+  const titleEl = document.getElementById("mapDescModalTitle");
+  const subEl = document.getElementById("mapDescModalSub");
+  const bodyEl = document.getElementById("mapDescModalBody");
+  if (!modal || !titleEl || !bodyEl) return;
+
+  const grp = groupChallengesByMap(currentChallenges).find((g) => g.mapNumber === mapNum);
+  if (!grp) return;
+
+  titleEl.innerHTML = `📖 Map ${grp.mapNumber}: ${renderFlags(escapeHtml(grp.name))}`;
+  if (subEl) {
+    subEl.innerHTML = renderMapMetaBadgesHtml(grp);
+  }
+  bodyEl.innerHTML = formatDescriptionHtml(grp.description);
+  modal.classList.add("open");
+};
+
+window.closeMapDescriptionModal = function () {
+  document.getElementById("mapDescriptionModal")?.classList.remove("open");
 };
 
 function detectMapMode(name) {

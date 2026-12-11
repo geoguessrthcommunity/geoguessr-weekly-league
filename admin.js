@@ -175,8 +175,10 @@ function renderMapBuilder(container, prefix, mapsConfig = []) {
       const cfg = mapsConfig.find((m) => m.mapNumber === mapNum) || {};
       const name = cfg.name || "";
       const gameType = cfg.gameType || "standard";
+      const description = cfg.description || "";
       const urls = Array.isArray(cfg.urls) ? cfg.urls : [];
       const seedCount = Math.max(1, Math.min(10, Number(cfg.seedCount || urls.length || 1)));
+      const showDescByDefault = mapNum === 7 || description.trim() !== "";
 
       return `
         <div class="map-builder-card" data-map-card="${mapNum}">
@@ -198,11 +200,32 @@ function renderMapBuilder(container, prefix, mapsConfig = []) {
           <div class="map-seeds-list" id="${prefix}-seeds-list-${mapNum}">
             ${renderSeedRowsHtml(prefix, mapNum, seedCount, urls)}
           </div>
+          <div style="margin-top: 8px;">
+            ${
+              mapNum !== 7
+                ? `<button type="button" class="btn" style="background: #e2e8f0; color: #334155; font-size: 0.75rem; padding: 3px 8px;" onclick="toggleMapDescBox('${prefix}', ${mapNum})">📖 ${showDescByDefault ? "ซ่อน/แก้ไขคำอธิบายเกม" : "+ เพิ่มคำอธิบายเกม (Pop-up)"}</button>`
+                : ""
+            }
+            <div id="${prefix}-desc-box-${mapNum}" style="display: ${showDescByDefault ? "block" : "none"}; margin-top: 6px;">
+              <label style="font-size: 0.78rem; color: #475569; margin-bottom: 4px;">
+                📖 คำอธิบายเกม / กติกาเพิ่มเติม ${mapNum === 7 ? "(แสดงเป็นปุ่มเด่นบนหัว Map 7 ให้คนดูคลิกเปิด Pop-up)" : "(ถ้าใส่จะแสดงเป็นปุ่ม Pop-up บนหัวตาราง)"}:
+              </label>
+              <textarea class="${prefix}-map-desc" data-map="${mapNum}" rows="3"
+                placeholder="พิมพ์คำอธิบายกติกาเกมพิเศษ วิธีเล่น หรือหมายเหตุเพิ่มเติม (เว้นว่างได้ถ้าไม่มี)..."
+                style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.85rem; font-family: inherit; resize: vertical;">${escapeHtml(description)}</textarea>
+            </div>
+          </div>
         </div>
       `;
     })
     .join("");
 }
+
+window.toggleMapDescBox = function (prefix, mapNum) {
+  const box = document.getElementById(`${prefix}-desc-box-${mapNum}`);
+  if (!box) return;
+  box.style.display = box.style.display === "none" ? "block" : "none";
+};
 
 window.updateMapBuilderSeedRows = function (prefix, mapNum, rawCount) {
   const count = Math.max(1, Math.min(10, parseInt(rawCount, 10) || 1));
@@ -220,16 +243,21 @@ window.updateMapBuilderSeedRows = function (prefix, mapNum, rawCount) {
 function collectMapBuilderData(container, prefix) {
   const items = [];
   let usesAdvanced = false;
+  let usesDescription = false;
 
   for (let mapNum = 1; mapNum <= 7; mapNum++) {
     const card = container.querySelector(`[data-map-card="${mapNum}"]`);
     const name = (card?.querySelector(`.${prefix}-map-name`)?.value || "").trim();
     const gameType = card?.querySelector(`.${prefix}-map-type`)?.value || "standard";
+    const description = (card?.querySelector(`.${prefix}-map-desc`)?.value || "").trim();
     const urlInputs = Array.from(card?.querySelectorAll(`.${prefix}-map-url`) || []);
     const seedCount = Math.max(1, urlInputs.length);
 
     if (seedCount > 1 || gameType !== "standard") {
       usesAdvanced = true;
+    }
+    if (description.length > 0) {
+      usesDescription = true;
     }
 
     for (let sIdx = 0; sIdx < seedCount; sIdx++) {
@@ -251,13 +279,14 @@ function collectMapBuilderData(container, prefix) {
         sub_seed_number: subSeedNum,
         game_type: gameType,
         name: name || (token ? `Map ${mapNum}` : `Map ${mapNum} (TBD)`),
+        description,
         token: token || "",
         url: token ? (rawUrl.startsWith("http") ? rawUrl : `https://www.geoguessr.com/challenge/${token}`) : "",
       });
     }
   }
 
-  return { items, usesAdvanced };
+  return { items, usesAdvanced, usesDescription };
 }
 
 function buildMapsConfigFromChallenges(challenges) {
@@ -271,10 +300,12 @@ function buildMapsConfigFromChallenges(challenges) {
         mapNumber: m,
         name: c.name || "",
         gameType: getGameType(c),
+        description: c.description || "",
         urls: [],
       });
     }
     const g = mapGroups.get(m);
+    if (!g.description && c.description) g.description = c.description;
     const urlVal = c.url || (c.token ? `https://www.geoguessr.com/challenge/${c.token}` : "");
     g.urls.push(urlVal);
   });
@@ -349,9 +380,10 @@ async function loadWeeks() {
           const color = hasAllLinks ? "#1e293b" : isPartial ? "#92400e" : "#991b1b";
           const gType = getGameType(first);
           const typeBadge = gType === "country_count" ? " 🌍" : gType === "afr5" ? " ⚡AFR5" : "";
+          const descBadge = seeds.some((s) => s.description && s.description.trim() !== "") ? " 📖" : "";
           const seedBadge = totalSeeds > 1 ? ` • ${totalSeeds} Seeds` : "";
           const linkText = totalSeeds > 1 ? `🔗 ${linkedCount}/${totalSeeds}` : linkedCount > 0 ? "🔗" : "⚠️ ไม่มีลิงก์";
-          return `<span style="background: ${bg}; color: ${color}; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem;">M${mapNum}${typeBadge}: ${renderFlags(escapeHtml(first.name || `Map ${mapNum}`))}${seedBadge} (${linkText})</span>`;
+          return `<span style="background: ${bg}; color: ${color}; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem;">M${mapNum}${typeBadge}${descBadge}: ${renderFlags(escapeHtml(first.name || `Map ${mapNum}`))}${seedBadge} (${linkText})</span>`;
         })
         .join(" ");
 
@@ -598,6 +630,22 @@ editWeekForm.addEventListener("submit", async (e) => {
 
     if (
       chErr &&
+      chErr.message?.includes("description")
+    ) {
+      if (collected.usesDescription) {
+        throw new Error(
+          "ฐานข้อมูล Supabase ยังไม่มีคอลัมน์ description ในตาราง challenges (กรุณารันคำสั่ง ALTER TABLE challenges ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''; ใน Supabase SQL Editor ก่อน)"
+        );
+      }
+      const withoutDesc = challengesToUpsert.map(({ description, ...rest }) => rest);
+      const fbDesc = await adminDb
+        .from("challenges")
+        .upsert(withoutDesc, { onConflict: "week_id,map_number,sub_seed_number" });
+      chErr = fbDesc.error;
+    }
+
+    if (
+      chErr &&
       (chErr.message?.includes("map_number") ||
         chErr.message?.includes("sub_seed_number") ||
         chErr.message?.includes("game_type") ||
@@ -610,7 +658,7 @@ editWeekForm.addEventListener("submit", async (e) => {
           "ฐานข้อมูล Supabase ยังไม่ได้รันคำสั่ง Migration สำหรับ Multi-Seed และ Game Type (กรุณารัน SQL Migration จากไฟล์ supabase_schema.sql ก่อนใช้งานฟีเจอร์นี้)"
         );
       }
-      const legacyUpserts = challengesToUpsert.map(({ map_number, sub_seed_number, game_type, ...rest }) => rest);
+      const legacyUpserts = challengesToUpsert.map(({ map_number, sub_seed_number, game_type, description, ...rest }) => rest);
       const { error: legacyErr } = await adminDb
         .from("challenges")
         .upsert(legacyUpserts, { onConflict: "week_id,seed_number" });
@@ -685,6 +733,18 @@ createWeekForm.addEventListener("submit", async (e) => {
     }));
 
     let { error: chErr } = await adminDb.from("challenges").insert(challengesToInsert);
+    if (chErr && chErr.message?.includes("description")) {
+      if (collected.usesDescription) {
+        await adminDb.from("weeks").delete().eq("id", newWeek.id);
+        throw new Error(
+          "ฐานข้อมูล Supabase ยังไม่มีคอลัมน์ description ในตาราง challenges (กรุณารันคำสั่ง ALTER TABLE challenges ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''; ใน Supabase SQL Editor ก่อน)"
+        );
+      }
+      const withoutDesc = challengesToInsert.map(({ description, ...rest }) => rest);
+      const fbDesc = await adminDb.from("challenges").insert(withoutDesc);
+      chErr = fbDesc.error;
+    }
+
     if (
       chErr &&
       (chErr.message?.includes("map_number") ||
@@ -698,7 +758,7 @@ createWeekForm.addEventListener("submit", async (e) => {
           "ฐานข้อมูล Supabase ยังไม่ได้รันคำสั่ง Migration สำหรับ Multi-Seed และ Game Type (กรุณารัน SQL Migration จากไฟล์ supabase_schema.sql ก่อนใช้งานฟีเจอร์นี้)"
         );
       }
-      const legacyInsert = challengesToInsert.map(({ map_number, sub_seed_number, game_type, ...rest }) => rest);
+      const legacyInsert = challengesToInsert.map(({ map_number, sub_seed_number, game_type, description, ...rest }) => rest);
       const { error: legacyErr } = await adminDb.from("challenges").insert(legacyInsert);
       if (legacyErr) throw legacyErr;
     } else if (chErr) {

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS challenges (
     sub_seed_number INT NOT NULL DEFAULT 1 CHECK (sub_seed_number >= 1), -- ลำดับ Seed ย่อยใน Map นั้น (1, 2, ...)
     game_type TEXT NOT NULL DEFAULT 'standard', -- 'standard' | 'country_count' | 'afr5'
     name TEXT NOT NULL DEFAULT '',           -- รายละเอียด เช่น "Map 1 : Europe | NM - 1'"
+    description TEXT NOT NULL DEFAULT '',    -- คำอธิบายเกมเพิ่มเติมสำหรับแสดงในป๊อปอัป (เช่น กติกาพิเศษ Map 7)
     token TEXT DEFAULT '',                   -- รหัสโทเคนของ GeoGuessr (เว้นว่างได้ถ้ายังไม่สร้าง)
     url TEXT DEFAULT '',                     -- ลิงก์เต็มของ GeoGuessr Challenge (เว้นว่างได้)
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -42,6 +43,7 @@ ALTER TABLE challenges ALTER COLUMN url SET DEFAULT '';
 ALTER TABLE challenges ADD COLUMN IF NOT EXISTS map_number INT;
 ALTER TABLE challenges ADD COLUMN IF NOT EXISTS sub_seed_number INT NOT NULL DEFAULT 1;
 ALTER TABLE challenges ADD COLUMN IF NOT EXISTS game_type TEXT NOT NULL DEFAULT 'standard';
+ALTER TABLE challenges ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 UPDATE challenges SET map_number = seed_number WHERE map_number IS NULL;
 ALTER TABLE challenges ALTER COLUMN map_number SET NOT NULL;
 ALTER TABLE challenges DROP CONSTRAINT IF EXISTS challenges_seed_number_check;
