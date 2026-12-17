@@ -1,0 +1,58 @@
+name: Backfill Challenge Round Locations
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "ดึงข้อมูลหมุดใหม่ทับของเดิมทั้งหมด (--force)"
+        required: false
+        default: false
+        type: boolean
+      week_id:
+        description: "ระบุ Week ID เฉพาะที่ต้องการดึง (เว้นว่าง = ดึงทุกสัปดาห์ที่ยังขาด)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: backfill-challenge-rounds
+  cancel-in-progress: true
+
+jobs:
+  backfill-rounds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Backfill Challenge Rounds
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEOGUESSR_COOKIE: ${{ secrets.GEOGUESSR_COOKIE }}
+          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_WEEK_ID: ${{ inputs.week_id }}
+        run: |
+          args=()
+          if [ "$INPUT_FORCE" = "true" ]; then
+            args+=("--force")
+          fi
+          if [ -n "$INPUT_WEEK_ID" ]; then
+            if [[ "$INPUT_WEEK_ID" =~ ^[0-9]+$ ]]; then
+              args+=("--week=$INPUT_WEEK_ID")
+            else
+              echo "Invalid week_id: must be numeric"
+              exit 1
+            fi
+          fi
+          node backfill-rounds.js "${args[@]}"

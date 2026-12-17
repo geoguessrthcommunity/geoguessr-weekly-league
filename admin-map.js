@@ -235,7 +235,7 @@ window.loadPinMapData = async function () {
         msg.includes("challenge_rounds")
       ) {
         pinMapState.missingRoundsTable = true;
-        notice.innerHTML = `⚠️ ยังไม่พบตาราง <code>challenge_rounds</code> ใน Supabase — กรุณารันโค้ด SQL จากไฟล์ <code>supabase_schema.sql</code> ใน Supabase SQL Editor แล้วรัน <code>npm run backfill-rounds</code> เพื่อดึงหมุดย้อนหลัง`;
+        notice.innerHTML = `⚠️ ยังไม่พบตาราง <code>challenge_rounds</code> ใน Supabase — กรุณารันโค้ด SQL จากไฟล์ <code>supabase_schema.sql</code> ใน Supabase SQL Editor แล้วกดรัน Workflow <strong>Backfill Challenge Rounds</strong> บน GitHub Actions (หรือรัน <code>npm run backfill-rounds</code>)`;
         notice.style.display = "block";
       } else {
         throw roundsRes.error;
@@ -368,7 +368,7 @@ window.renderPinMatrix = function () {
 
           if (!cell || count === 0) {
             const titleHint = cell
-              ? `${cell.challenges[0]?.name || `G${m}`} (ยังไม่มีหมุดใน DB — กด Backfill/Sync)`
+              ? `${cell.challenges[0]?.name || `G${m}`} (ยังไม่มีหมุดใน DB — กดรัน Backfill Challenge Rounds บน GitHub หรือ npm run backfill-rounds)`
               : `G${m} (ไม่มีข้อมูล)`;
             return `
               <td>
@@ -799,61 +799,5 @@ window.pinMapFitBounds = function () {
   const bounds = L.latLngBounds(latLngs);
   if (bounds.isValid()) {
     map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
-  }
-};
-
-window.triggerPinMapForceSync = async function () {
-  if (!adminDb) return;
-  const btn = document.getElementById("pinMapForceSyncBtn");
-  const originalText = btn.innerHTML;
-  btn.disabled = true;
-  btn.innerHTML = "⏳ กำลังส่งคำขอ...";
-
-  try {
-    const { data: req, error } = await adminDb
-      .from("sync_requests")
-      .insert({ status: "pending", requested_by: "admin_map" })
-      .select()
-      .single();
-
-    if (error) throw error;
-    btn.innerHTML = "🔄 กำลัง Sync...";
-
-    let attempts = 0;
-    const interval = setInterval(async () => {
-      attempts++;
-      const { data: check } = await adminDb
-        .from("sync_requests")
-        .select("status")
-        .eq("id", req.id)
-        .single();
-
-      if (check && check.status === "completed") {
-        clearInterval(interval);
-        btn.innerHTML = "✅ Sync สำเร็จ";
-        btn.disabled = false;
-        setTimeout(() => {
-          btn.innerHTML = originalText;
-        }, 2500);
-        await loadPinMapData();
-      } else if (check && check.status === "failed") {
-        clearInterval(interval);
-        btn.innerHTML = "❌ Sync ล้มเหลว";
-        btn.disabled = false;
-        setTimeout(() => {
-          btn.innerHTML = originalText;
-        }, 2500);
-        alert("❌ Sync ล้มเหลว กรุณาตรวจสอบ logs");
-      } else if (attempts >= 12) {
-        clearInterval(interval);
-        btn.innerHTML = originalText;
-        btn.disabled = false;
-        alert("📡 ส่งคำขอ Sync แล้ว (หากรัน start-sync.bat ระบบจะซิงค์ทันที หรือรอ GitHub Actions ตามรอบ)");
-      }
-    }, 2000);
-  } catch (err) {
-    btn.innerHTML = originalText;
-    btn.disabled = false;
-    alert("เกิดข้อผิดพลาด: " + err.message);
   }
 };

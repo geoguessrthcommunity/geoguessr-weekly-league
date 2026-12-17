@@ -15,7 +15,7 @@ if (typeof globalThis.WebSocket === "undefined") {
 }
 
 const { createClient } = require("@supabase/supabase-js");
-const { checkRoundCountryMatch, lookupCountryCode } = require("./country-lookup");
+const { checkRoundCountryMatch } = require("./country-lookup");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -530,57 +530,11 @@ async function sendWeekFreezeSummary(week, challenges) {
 // GeoGuessr API Fetcher
 // ====================================================================
 
-function isMissingChallengeRoundsTableError(err) {
-  if (!err) return false;
-  const msg = String(err.message || "");
-  return (
-    err.code === "42P01" ||
-    err.code === "PGRST205" ||
-    msg.includes("challenge_rounds")
-  );
-}
-
 /**
- * แปลงข้อมูล game.rounds (สูงสุด 5 รอบ) เป็นรายการพิกัดสำหรับบันทึกใน challenge_rounds
- */
-async function extractRoundsFromGame(game) {
-  const rawRounds = Array.isArray(game?.rounds) ? game.rounds : [];
-  if (rawRounds.length === 0) return [];
-
-  const extracted = [];
-  for (let idx = 0; idx < Math.min(5, rawRounds.length); idx++) {
-    const r = rawRounds[idx];
-    if (!r || typeof r.lat !== "number" || typeof r.lng !== "number") continue;
-    if (!Number.isFinite(r.lat) || !Number.isFinite(r.lng)) continue;
-
-    let countryCode = null;
-    try {
-      countryCode = await lookupCountryCode(r.lat, r.lng);
-    } catch (e) {}
-    if (!countryCode && r.streakLocationCode) {
-      countryCode = String(r.streakLocationCode).trim().toUpperCase() || "";
-    }
-
-    extracted.push({
-      round_number: idx + 1,
-      lat: r.lat,
-      lng: r.lng,
-      pano_id: r.panoId ? String(r.panoId) : "",
-      heading: typeof r.heading === "number" && Number.isFinite(r.heading) ? r.heading : null,
-      pitch: typeof r.pitch === "number" && Number.isFinite(r.pitch) ? r.pitch : null,
-      zoom: typeof r.zoom === "number" && Number.isFinite(r.zoom) ? r.zoom : null,
-      country_code: countryCode || "",
-    });
-  }
-  return extracted;
-}
-
-/**
- * ดึงผลลัพธ์ Challenge ทั้งหมดจาก GeoGuessr API (พร้อมรองรับ Pagination, Game Type และพิกัดโจทย์)
+ * ดึงผลลัพธ์ Challenge ทั้งหมดจาก GeoGuessr API (พร้อมรองรับ Pagination และ Game Type)
  */
 async function fetchChallengeResults(token, gameType = "standard") {
   const players = [];
-  let extractedRounds = [];
   let pagination = "";
   let page = 0;
   const maxPages = 40; // สูงสุด 2,000 คนต่อ Challenge
@@ -627,16 +581,6 @@ async function fetchChallengeResults(token, gameType = "standard") {
 
       const data = await resp.json();
       const items = Array.isArray(data?.items) ? data.items : [];
-
-      // ดึงพิกัดโจทย์ 5 รอบจาก item แรกที่มี game.rounds (เก็บก่อนกรอง BOT_USER_ID / guesses < 5)
-      if (extractedRounds.length === 0) {
-        for (const item of items) {
-          if (Array.isArray(item.game?.rounds) && item.game.rounds.length > 0) {
-            extractedRounds = await extractRoundsFromGame(item.game);
-            if (extractedRounds.length > 0) break;
-          }
-        }
-      }
 
       for (const item of items) {
         const userId = String(item.userId || item.game?.player?.id || "").trim();
@@ -742,121 +686,7 @@ async function fetchChallengeResults(token, gameType = "standard") {
     }
   }
 
-  return { players, rounds: extractedRounds };
-}
-
-/**
- * เก็บตกพิกัดหมุดโจทย์สำหรับ Challenge ที่ยังไม่มีใน challenge_rounds (รันแบบจำกัดจำนวนต่อรอบ)
- */
-async function backfillMissingChallengeRounds(maxPerRun = 20) {
-  const { data: existingRows, error: exErr } = await fetchAllRows(() =>
-    supabase
-      .from("challenge_rounds")
-      .select("challenge_id")
-      .order("id", { ascending: true })
-  );
-
-  if (exErr) {
-    if (isMissingChallengeRoundsTableError(exErr)) {
-      console.log("ℹ️ ยังไม่มีตาราง challenge_rounds ใน Supabase (ข้ามการเก็บตกหมุดโจทย์)");
-      return;
-    }
-    console.warn("⚠️ ไม่สามารถตรวจสอบ challenge_rounds:", exErr.message);
-    return;
-  }
-
-  const countsByChallenge = new Map();
-  for (const row of existingRows || []) {
-    countsByChallenge.set(row.challenge_id, (countsByChallenge.get(row.challenge_id) || 0) + 1);
-  }
-
-  const { data: allChallenges, error: chErr } = await fetchAllRows(() =>
-    supabase
-      .from("challenges")
-      .select("id, week_id, map_number, seed_number, sub_seed_number, token")
-      .neq("token", "")
-      .order("id", { ascending: false })
-  );
-
-  if (chErr) {
-    console.warn("⚠️ ไม่สามารถดึงรายการ challenges เพื่อเก็บตกหมุด:", chErr.message);
-    return;
-  }
-
-  const missing = (allChallenges || []).filter(
-    (c) => c.token && c.token.trim() !== "" && (countsByChallenge.get(c.id) || 0) < 5
-  );
-
-  if (missing.length === 0) return;
-
-  const targets = missing.slice(0, maxPerRun);
-  console.log(`\n🗺️ พบ ${missing.length} seeds ที่ยังไม่มีหมุดโจทย์ครบ 5 รอบ — กำลังเก็บตก ${targets.length} seeds...`);
-
-  const cookieHeader = GEOGUESSR_COOKIE.includes("=")
-    ? GEOGUESSR_COOKIE
-    : `_ncfa=${GEOGUESSR_COOKIE}`;
-
-  const roundUpserts = [];
-  for (let i = 0; i < targets.length; i++) {
-    const ch = targets[i];
-    if (i > 0) await sleep(150);
-
-    try {
-      const url = `https://www.geoguessr.com/api/v3/results/highscores/${encodeURIComponent(ch.token)}?friends=false&limit=1&minRounds=1`;
-      const resp = await fetch(url, {
-        headers: {
-          Cookie: cookieHeader,
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        },
-      });
-
-      if (!resp.ok) {
-        if ((resp.status === 401 || resp.status === 403) && !hasNotifiedCookieError) {
-          hasNotifiedCookieError = true;
-          await sendDiscordMessage({
-            embeds: [
-              {
-                title: "🚨 แจ้งเตือน: GeoGuessr Cookie หมดอายุ!",
-                description: `ระบบ Sync ไม่สามารถดึงข้อมูลจาก GeoGuessr ได้เนื่องจากติดสิทธิ์ **HTTP ${resp.status} Unauthorized/Forbidden**\n\nโปรดเข้าเว็บ GeoGuessr เพื่อคัดลอก Cookie ค่า \`_ncfa\` ใหม่ แล้วนำไปอัปเดตใน **GitHub Secrets** (\`GEOGUESSR_COOKIE\`)`,
-                color: 0xE74C3C,
-                footer: { text: "GeoGuessr Weekly Challenge • Sync Alert" },
-                timestamp: new Date().toISOString(),
-              },
-            ],
-          });
-        }
-        continue;
-      }
-
-      const data = await resp.json();
-      const items = Array.isArray(data?.items) ? data.items : [];
-      for (const item of items) {
-        if (Array.isArray(item.game?.rounds) && item.game.rounds.length > 0) {
-          const rounds = await extractRoundsFromGame(item.game);
-          for (const r of rounds) {
-            roundUpserts.push({ challenge_id: ch.id, ...r });
-          }
-          if (rounds.length > 0) break;
-        }
-      }
-    } catch (err) {
-      console.warn(`  ⚠️ เก็บตกหมุด token ${ch.token} ไม่สำเร็จ:`, err.message);
-    }
-  }
-
-  if (roundUpserts.length > 0) {
-    for (let i = 0; i < roundUpserts.length; i += 500) {
-      const chunk = roundUpserts.slice(i, i + 500);
-      const { error: upErr } = await supabase
-        .from("challenge_rounds")
-        .upsert(chunk, { onConflict: "challenge_id,round_number" });
-      if (upErr) {
-        console.warn("  ⚠️ บันทึก challenge_rounds (backfill) ไม่สำเร็จ:", upErr.message);
-      }
-    }
-    console.log(`  📍 เก็บตกหมุดโจทย์สำเร็จ ${roundUpserts.length} รอบ`);
-  }
+  return players;
 }
 
 // ====================================================================
@@ -964,7 +794,6 @@ async function main() {
     // ป้องกันไม่ให้หน้าเว็บที่ต่อ Realtime รีเฟรชกระพริบซ้ำๆ
     const allPlayerUpsertsMap = new Map();
     const allScoreUpserts = [];
-    const allRoundUpserts = [];
     const pendingNotifications = [];
 
     for (const challenge of challenges) {
@@ -980,15 +809,7 @@ async function main() {
       console.log(
         `  -> กำลังดึง Map ${mapNum} (Seed ${subSeedNum}, Type: ${gameType}, Token: ${challenge.token})...`
       );
-      const { players: rawResults, rounds: extractedRounds } = await fetchChallengeResults(
-        challenge.token,
-        gameType
-      );
-      if (Array.isArray(extractedRounds) && extractedRounds.length > 0) {
-        for (const r of extractedRounds) {
-          allRoundUpserts.push({ challenge_id: challenge.id, ...r });
-        }
-      }
+      const rawResults = await fetchChallengeResults(challenge.token, gameType);
       const results = dqSet.size > 0 ? rawResults.filter((r) => !dqSet.has(r.userId)) : rawResults;
       console.log(`     ได้ข้อมูลผู้เล่นครบ 5 รอบ: ${results.length} คน`);
 
@@ -1211,23 +1032,6 @@ async function main() {
       console.log("  ✅ ไม่มีคะแนนใหม่หรือคะแนนที่เปลี่ยนแปลง");
     }
 
-    if (allRoundUpserts.length > 0) {
-      console.log(`  📍 กำลังบันทึกพิกัดหมุดโจทย์ ${allRoundUpserts.length} รอบ...`);
-      for (let i = 0; i < allRoundUpserts.length; i += 500) {
-        const chunk = allRoundUpserts.slice(i, i + 500);
-        const { error: rErr } = await supabase
-          .from("challenge_rounds")
-          .upsert(chunk, { onConflict: "challenge_id,round_number" });
-        if (rErr) {
-          if (isMissingChallengeRoundsTableError(rErr)) {
-            console.warn("  ℹ️ ยังไม่มีตาราง challenge_rounds ใน Supabase (ข้ามการบันทึกหมุดโจทย์)");
-            break;
-          }
-          console.warn("  ⚠️ เตือน: อัปเดตตาราง challenge_rounds ไม่สำเร็จ:", rErr.message);
-        }
-      }
-    }
-
     // ส่งแจ้งเตือน Discord สำหรับทุก Challenge ที่มีคะแนนใหม่
     for (const notif of pendingNotifications) {
       await notifyScoreChanges(
@@ -1264,9 +1068,6 @@ async function main() {
       week.is_active = true;
     }
   }
-
-  // 3. เก็บตกพิกัดหมุดโจทย์ของเกมเก่า/เกมที่ยังไม่มีหมุดครบ 5 รอบ (ไม่เกิน 20 seeds ต่อรอบ sync)
-  await backfillMissingChallengeRounds(20);
 
   console.log("\n✅ สิ้นสุดกระบวนการ Sync คะแนนเรียบร้อยแล้ว!");
 }
