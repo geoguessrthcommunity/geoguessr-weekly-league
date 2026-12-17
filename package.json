@@ -5,6 +5,7 @@
   "main": "sync.js",
   "scripts": {
     "sync": "node sync.js",
+    "backfill-rounds": "node backfill-rounds.js",
     "test-discord": "node test-discord.js"
   },
   "dependencies": {

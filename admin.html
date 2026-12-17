@@ -12,6 +12,12 @@
     rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Leaflet & MarkerCluster (OpenStreetMap / Free Maps) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
   <style>
     body {
       background-color: #07162c;
@@ -269,6 +275,296 @@
     .btn-delete-score:hover {
       background: #c2410c;
     }
+
+    /* ==========================================
+       Pin Map Modal (Matrix + Leaflet Map)
+       ========================================== */
+    .pin-map-modal-box {
+      background: white;
+      border-radius: 10px;
+      width: 96vw;
+      max-width: 1460px;
+      height: 92vh;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      border: 2px solid var(--navy-primary);
+      box-shadow: 0 24px 55px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+
+    .pin-map-modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 18px;
+      border-bottom: 2px solid #e2e8f0;
+      background: #f8fafc;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pin-map-body {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .pin-map-sidebar {
+      width: 400px;
+      min-width: 340px;
+      max-width: 440px;
+      border-right: 1px solid #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      min-height: 0;
+    }
+
+    .pin-map-controls {
+      padding: 10px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .pin-quick-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .pin-cat-btn {
+      border: 1px solid #cbd5e1;
+      background: white;
+      color: #334155;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.12s ease;
+    }
+
+    .pin-cat-btn:hover {
+      border-color: #64748b;
+      background: #f1f5f9;
+    }
+
+    .pin-cat-btn.active {
+      background: #0f172a;
+      color: white;
+      border-color: #0f172a;
+    }
+
+    .pin-matrix-wrap {
+      flex: 1;
+      overflow: auto;
+      min-height: 0;
+    }
+
+    .pin-matrix-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.76rem;
+    }
+
+    .pin-matrix-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: #1e293b;
+      color: white;
+      padding: 7px 3px;
+      text-align: center;
+      font-weight: 700;
+      border-bottom: 2px solid #0f172a;
+      user-select: none;
+    }
+
+    .pin-matrix-table thead th.col-g-btn {
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .pin-matrix-table thead th.col-g-btn:hover {
+      background: #334155;
+    }
+
+    .pin-matrix-table tbody td {
+      border-bottom: 1px solid #e2e8f0;
+      border-right: 1px solid #f1f5f9;
+      padding: 4px 2px;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .pin-matrix-table tbody tr:hover {
+      background: #f8fafc;
+    }
+
+    .pin-matrix-week-cell {
+      text-align: left !important;
+      padding: 6px 8px !important;
+      min-width: 128px;
+      max-width: 155px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .pin-matrix-week-title {
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 135px;
+      display: block;
+    }
+
+    .pin-matrix-cell-btn {
+      width: 100%;
+      min-height: 28px;
+      border: 1px solid #e2e8f0;
+      border-radius: 5px;
+      background: #ffffff;
+      cursor: pointer;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      padding: 2px;
+      transition: all 0.1s ease;
+      font-family: inherit;
+    }
+
+    .pin-matrix-cell-btn:hover:not(:disabled) {
+      border-color: #475569;
+      background: #f1f5f9;
+    }
+
+    .pin-matrix-cell-btn.selected {
+      background: #eff6ff;
+      border-color: #2563eb;
+      box-shadow: inset 0 0 0 1px #2563eb;
+    }
+
+    .pin-matrix-cell-btn:disabled {
+      background: #f8fafc;
+      border-color: transparent;
+      color: #cbd5e1;
+      cursor: default;
+    }
+
+    .pin-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .pin-map-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: #e2e8f0;
+    }
+
+    .pin-map-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      background: white;
+      border-bottom: 1px solid #cbd5e1;
+      flex-wrap: wrap;
+      font-size: 0.82rem;
+    }
+
+    .pin-map-toolbar select {
+      padding: 5px 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      font-size: 0.82rem;
+      font-family: inherit;
+      background: white;
+    }
+
+    #pinLeafletMap {
+      flex: 1;
+      width: 100%;
+      min-height: 300px;
+      z-index: 1;
+    }
+
+    .pin-map-legend {
+      padding: 7px 14px;
+      background: #f8fafc;
+      border-top: 1px solid #cbd5e1;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+      font-size: 0.78rem;
+      color: #334155;
+      max-height: 76px;
+      overflow-y: auto;
+    }
+
+    .pin-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 600;
+    }
+
+    .custom-pin-icon {
+      background: transparent;
+      border: none;
+    }
+
+    .custom-pin-badge {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      font-family: 'Outfit', sans-serif;
+    }
+
+    @media (max-width: 960px) {
+      .pin-map-body {
+        flex-direction: column;
+      }
+      .pin-map-sidebar {
+        width: 100%;
+        max-width: none;
+        min-width: 0;
+        height: 44%;
+        border-right: none;
+        border-bottom: 2px solid #cbd5e1;
+      }
+    }
   </style>
 </head>
 
@@ -308,6 +604,7 @@
           </p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <button class="btn" style="background: #4f46e5;" onclick="openPinMapModal()">🗺️ แผนที่หมุดโจทย์</button>
           <button id="forceSyncBtn" class="btn" style="background: #2563eb;" onclick="triggerForceSync()">⚡ สั่ง Sync
             ทันที</button>
           <button class="btn" style="background: #0d9488;" onclick="openPlayerDirectoryModal()">👥 ดูผู้เล่น &
@@ -959,8 +1256,119 @@
     </div>
   </div>
 
+  <!-- 10. Modal แผนที่หมุดโจทย์ทั้งหมด (Challenge Locations Map) -->
+  <div id="pinMapModal" class="modal-backdrop">
+    <div class="pin-map-modal-box">
+      <div class="pin-map-modal-header">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <h2 style="color: var(--navy-primary); font-size: 1.2rem; margin: 0;">🗺️ แผนที่หมุดโจทย์ (Challenge Locations)</h2>
+          <span id="pinMapCountBadge"
+            style="background: #e0e7ff; color: #3730a3; padding: 3px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 700;">
+            แสดง 0 / 0 หมุด
+          </span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <button class="btn" style="background: #e2e8f0; color: #334155; font-size: 0.8rem; padding: 6px 10px;"
+            onclick="loadPinMapData()">🔄 รีเฟรชข้อมูล</button>
+          <button id="pinMapForceSyncBtn" class="btn" style="background: #2563eb; font-size: 0.8rem; padding: 6px 10px;"
+            onclick="triggerPinMapForceSync()">⚡ Force Sync</button>
+          <button class="modal-close" onclick="closePinMapModal()">&times;</button>
+        </div>
+      </div>
+
+      <div id="pinMapMigrationNotice"
+        style="display: none; background: #fef3c7; border-bottom: 1px solid #f59e0b; color: #92400e; padding: 8px 16px; font-size: 0.82rem;">
+      </div>
+
+      <div class="pin-map-body">
+        <!-- Left Sidebar: Matrix W1..Wn x G1..G7 -->
+        <aside class="pin-map-sidebar">
+          <div class="pin-map-controls">
+            <div class="pin-quick-row">
+              <button type="button" class="btn" style="background: #0f172a; font-size: 0.75rem; padding: 4px 9px;"
+                onclick="pinMapSelectAll()">✅ เลือกทั้งหมด</button>
+              <button type="button" class="btn" style="background: #64748b; font-size: 0.75rem; padding: 4px 9px;"
+                onclick="pinMapClearAll()">🧹 ล้างทั้งหมด</button>
+              <button type="button" class="btn" style="background: #0284c7; font-size: 0.75rem; padding: 4px 9px;"
+                onclick="pinMapSelectLatestWeek()">🆕 วีคล่าสุด</button>
+            </div>
+
+            <div class="pin-quick-row">
+              <span style="font-size: 0.74rem; font-weight: 700; color: #64748b;">ประเภท:</span>
+              <button type="button" class="pin-cat-btn" data-cat-toggle="moving" onclick="pinMapToggleCategory('moving')">
+                <span class="pin-dot" style="background: #16a34a;"></span> Moving
+              </button>
+              <button type="button" class="pin-cat-btn" data-cat-toggle="nm_5kable" onclick="pinMapToggleCategory('nm_5kable')">
+                <span class="pin-dot" style="background: #2563eb;"></span> NM 5Kable
+              </button>
+              <button type="button" class="pin-cat-btn" data-cat-toggle="non_5kable" onclick="pinMapToggleCategory('non_5kable')">
+                <span class="pin-dot" style="background: #ea580c;"></span> Non-5Kable
+              </button>
+              <button type="button" class="pin-cat-btn" data-cat-toggle="special" onclick="pinMapToggleCategory('special')">
+                <span class="pin-dot" style="background: #9333ea;"></span> Special
+              </button>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+              <select id="pinMapCountryFilter" onchange="renderPinMapMarkers()"
+                style="padding: 5px 7px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.78rem; font-family: inherit;">
+                <option value="all">🌍 ทุกประเทศ</option>
+              </select>
+              <input type="text" id="pinMapSearchInput" placeholder="🔍 ค้นหา Week / ชื่อแมพ..."
+                oninput="renderPinMatrix()"
+                style="padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.78rem; font-family: inherit;">
+            </div>
+          </div>
+
+          <div id="pinMatrixTableWrap" class="pin-matrix-wrap">
+            <div style="padding: 20px; text-align: center; color: #64748b; font-size: 0.85rem;">กำลังโหลดข้อมูล...</div>
+          </div>
+        </aside>
+
+        <!-- Right Pane: Toolbar + Leaflet Map + Legend -->
+        <section class="pin-map-stage">
+          <div class="pin-map-toolbar">
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 5px;">
+                <strong style="color: #475569;">สีหมุดตาม:</strong>
+                <select id="pinMapColorMode" onchange="onPinColorModeChange(this.value)">
+                  <option value="category" selected>🎯 ประเภทเกม (Moving / NM 5K / Non-5K / Special)</option>
+                  <option value="slot">🗺️ ช่อง G1–G7</option>
+                  <option value="week">📅 วีค (เก่า ➔ ใหม่)</option>
+                </select>
+              </div>
+
+              <div style="display: flex; align-items: center; gap: 5px;">
+                <strong style="color: #475569;">แผนที่:</strong>
+                <select id="pinMapBaseLayer" onchange="onPinBaseLayerChange(this.value)">
+                  <option value="osm" selected>OpenStreetMap</option>
+                  <option value="carto">CartoDB Light (สะอาด)</option>
+                  <option value="esri">Esri Satellite (ดาวเทียม)</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-weight: 600; cursor: pointer; font-size: 0.82rem; color: #334155;">
+                <input type="checkbox" id="pinMapClusterToggle" checked onchange="renderPinMapMarkers()">
+                รวมกลุ่มหมุด (Cluster)
+              </label>
+              <button type="button" class="btn" style="background: #0f172a; font-size: 0.78rem; padding: 5px 10px;"
+                onclick="pinMapFitBounds()">🎯 Fit Bounds</button>
+            </div>
+          </div>
+
+          <div id="pinLeafletMap"></div>
+
+          <div id="pinMapLegend" class="pin-map-legend"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
   <script src="config.js"></script>
   <script src="admin.js"></script>
+  <script src="admin-map.js"></script>
 </body>
 
 </html>

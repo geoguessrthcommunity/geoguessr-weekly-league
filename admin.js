@@ -601,6 +601,9 @@ editWeekForm.addEventListener("submit", async (e) => {
 
       for (const m of mapsWithChangedToken) {
         await adminDb.from("scores").delete().eq("challenge_id", m.oldId);
+        try {
+          await adminDb.from("challenge_rounds").delete().eq("challenge_id", m.oldId);
+        } catch (e) {}
       }
     }
 
