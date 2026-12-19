@@ -1,0 +1,58 @@
+name: Sync Player Profiles
+
+on:
+  workflow_dispatch:
+    inputs:
+      only_missing:
+        description: "ดึงเฉพาะผู้เล่นที่ยังไม่เคยมีโปรไฟล์ (--only-missing)"
+        required: false
+        default: false
+        type: boolean
+      player_id:
+        description: "ระบุ GeoGuessr User ID เฉพาะคนที่ต้องการดึง (เว้นว่าง = ทุกคน)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: sync-player-profiles
+  cancel-in-progress: true
+
+jobs:
+  sync-profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Sync Player Profiles
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEOGUESSR_COOKIE: ${{ secrets.GEOGUESSR_COOKIE }}
+          INPUT_ONLY_MISSING: ${{ inputs.only_missing }}
+          INPUT_PLAYER_ID: ${{ inputs.player_id }}
+        run: |
+          args=()
+          if [ "$INPUT_ONLY_MISSING" = "true" ]; then
+            args+=("--only-missing")
+          fi
+          if [ -n "$INPUT_PLAYER_ID" ]; then
+            if [[ "$INPUT_PLAYER_ID" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+              args+=("--player=$INPUT_PLAYER_ID")
+            else
+              echo "Invalid player_id: only alphanumeric, underscore, and hyphen allowed"
+              exit 1
+            fi
+          fi
+          node sync-profiles.js "${args[@]}"

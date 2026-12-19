@@ -1930,9 +1930,237 @@ function computeMapRankings(pScores, gameType = "standard") {
   return resultMap;
 }
 
+function isMissingPlayerProfilesError(err) {
+  if (!err) return false;
+  const msg = String(err.message || "");
+  return (
+    err.code === "42P01" ||
+    err.code === "PGRST205" ||
+    msg.includes("player_profiles")
+  );
+}
+
+function getGeoGuessrImageUrl(path, size = 96) {
+  if (!path || typeof path !== "string") return "";
+  const cleaned = path.trim().replace(/^\/+/, "");
+  if (!cleaned) return "";
+  return `https://www.geoguessr.com/images/resize:auto:${size}:${size}/gravity:ce/plain/${cleaned}`;
+}
+
+function formatThaiDateShort(isoStr) {
+  if (!isoStr) return "-";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("th-TH", { year: "numeric", month: "short", day: "numeric" });
+}
+
+function formatThaiDateTime(isoStr) {
+  if (!isoStr) return "-";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleString("th-TH", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function getAccountAgeInfo(isoStr) {
+  if (!isoStr) return null;
+  const created = new Date(isoStr);
+  if (Number.isNaN(created.getTime())) return null;
+  const diffMs = Math.max(0, Date.now() - created.getTime());
+  const days = Math.floor(diffMs / 86400000);
+  let label;
+  if (days < 30) label = `${days} วัน`;
+  else if (days < 365) label = `${Math.floor(days / 30)} เดือน`;
+  else {
+    const yrs = Math.floor(days / 365);
+    const remMo = Math.floor((days % 365) / 30);
+    label = remMo > 0 ? `${yrs} ปี ${remMo} ด.` : `${yrs} ปี`;
+  }
+  return { days, label, isNew: days < 90 };
+}
+
+function isProfileSuspended(profile) {
+  if (!profile?.suspended_until) return false;
+  const d = new Date(profile.suspended_until);
+  return !Number.isNaN(d.getTime()) && d.getTime() > Date.now();
+}
+
+function buildPlayerStatusBadgesHtml(player, profile) {
+  if (!profile) return "";
+  const badges = [];
+  const age = getAccountAgeInfo(profile.account_created_at);
+
+  if (profile.is_banned) {
+    badges.push(`<span style="background:#fee2e2; color:#b91c1c; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:800;">🚫 BANNED</span>`);
+  }
+  if (isProfileSuspended(profile)) {
+    badges.push(`<span style="background:#ffedd5; color:#c2410c; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:800;">⏳ SUSPENDED</span>`);
+  }
+  if (profile.chat_ban) {
+    badges.push(`<span style="background:#fef3c7; color:#b45309; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">🔇 CHAT BAN</span>`);
+  }
+  if (profile.is_bot) {
+    badges.push(`<span style="background:#e2e8f0; color:#334155; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">🤖 BOT</span>`);
+  }
+  if (age?.isNew) {
+    badges.push(`<span style="background:#fee2e2; color:#991b1b; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:800;">🆕 ไอดีใหม่ (${age.label})</span>`);
+  }
+  if (profile.is_pro) {
+    const proLabel = profile.account_type ? `PRO • ${escapeHtml(profile.account_type)}` : "PRO";
+    badges.push(`<span style="background:#fef9c3; color:#854d0e; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">⭐ ${proLabel}</span>`);
+  }
+  if (profile.is_verified) {
+    badges.push(`<span style="background:#dbeafe; color:#1d4ed8; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">✓ VERIFIED</span>`);
+  }
+  if (profile.is_creator) {
+    badges.push(`<span style="background:#f3e8ff; color:#7e22ce; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">🎨 CREATOR</span>`);
+  }
+  if (profile.club_tag) {
+    const lvlTxt = profile.club_level !== null && profile.club_level !== undefined ? ` Lv.${profile.club_level}` : "";
+    badges.push(`<span style="background:#e0e7ff; color:#3730a3; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">🏷️ [${escapeHtml(profile.club_tag)}]${lvlTxt}</span>`);
+  }
+  if (profile.nick && player?.username && profile.nick !== player.username) {
+    badges.push(`<span style="background:#ecfeff; color:#0e7490; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;">🔄 GG: ${escapeHtml(profile.nick)}</span>`);
+  }
+
+  return badges.join(" ");
+}
+
+function buildAdminGeoProfileSectionHtml(profile) {
+  if (!profile) {
+    return `
+      <div style="background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; padding:12px 14px; font-size:0.84rem; color:#64748b;">
+        ℹ️ ยังไม่มีข้อมูลโปรไฟล์จาก GeoGuessr API สำหรับผู้เล่นคนนี้ — สามารถกดรัน Workflow <strong>Sync Player Profiles</strong> บน GitHub Actions (หรือรัน <code>npm run sync-profiles</code>) เพื่อดึงข้อมูลได้
+      </div>
+    `;
+  }
+
+  const raw = profile.raw_profile && typeof profile.raw_profile === "object" ? profile.raw_profile : {};
+  const comp = raw.competitive || {};
+  const div = comp.division || {};
+  const progress = raw.progress || {};
+  const medals = progress.competitionMedals || {};
+  const age = getAccountAgeInfo(profile.account_created_at);
+
+  const divRange =
+    typeof div.startRating === "number" && typeof div.endRating === "number"
+      ? `${div.startRating.toLocaleString()}–${div.endRating.toLocaleString()}`
+      : "-";
+  const lastChangeVal = typeof comp.lastRatingChange === "number" ? comp.lastRatingChange : null;
+  const lastChangeTxt =
+    lastChangeVal !== null
+      ? `<span style="color:${lastChangeVal >= 0 ? "#15803d" : "#dc2626"}; font-weight:700;">(${lastChangeVal >= 0 ? "+" : ""}${lastChangeVal})</span>`
+      : "";
+
+  const medalParts = [];
+  if (medals.platinum) medalParts.push(`💎 ${medals.platinum}`);
+  if (medals.gold) medalParts.push(`🥇 ${medals.gold}`);
+  if (medals.silver) medalParts.push(`🥈 ${medals.silver}`);
+  if (medals.bronze) medalParts.push(`🥉 ${medals.bronze}`);
+  const medalsTxt = medalParts.length > 0 ? medalParts.join(" ") : "0";
+
+  const countryCode = (profile.country_code || "").toLowerCase();
+  const countryHtml = countryCode
+    ? `<img src="https://flagcdn.com/24x18/${escapeHtml(countryCode)}.png" width="20" height="15" style="vertical-align:middle; border-radius:2px; border:1px solid #cbd5e1; margin-right:5px;" alt="${escapeHtml(countryCode.toUpperCase())}">${escapeHtml(countryCode.toUpperCase())}`
+    : "-";
+
+  const ageHighlight = age?.isNew
+    ? `<span style="color:#dc2626; font-weight:800;">(${age.label} ⚠️)</span>`
+    : age
+      ? `<span style="color:#64748b;">(${age.label})</span>`
+      : "";
+
+  const prettyJson = JSON.stringify(raw, null, 2);
+
+  return `
+    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
+        <strong style="color:#0f172a; font-size:0.95rem;">🪪 ข้อมูลโปรไฟล์ GeoGuessr (API)</strong>
+        <span style="font-size:0.75rem; color:#64748b;">ซิงค์ล่าสุด: ${formatThaiDateTime(profile.synced_at)}</span>
+      </div>
+
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:8px; font-size:0.82rem;">
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+          <div style="font-size:0.7rem; color:#64748b; font-weight:700;">ชื่อใน GG / ประเทศ</div>
+          <div style="margin-top:2px; font-weight:700; color:#0f172a;">${escapeHtml(profile.nick || "-")} • ${countryHtml}</div>
+        </div>
+
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+          <div style="font-size:0.7rem; color:#64748b; font-weight:700;">สร้างบัญชี (อายุไอดี)</div>
+          <div style="margin-top:2px; font-weight:700; color:#0f172a;">${formatThaiDateShort(profile.account_created_at)} ${ageHighlight}</div>
+        </div>
+
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+          <div style="font-size:0.7rem; color:#64748b; font-weight:700;">Competitive Rating / Elo</div>
+          <div style="margin-top:2px; font-weight:700; color:#00247d;">
+            ${profile.competitive_rating !== null ? profile.competitive_rating.toLocaleString() : "-"} ${lastChangeTxt}
+            <div style="font-size:0.72rem; color:#64748b; font-weight:600;">
+              Elo: ${profile.competitive_elo !== null ? profile.competitive_elo.toLocaleString() : "-"} • Div: ${profile.competitive_division ?? "-"} (${divRange}) ${profile.on_leaderboard ? "• LB ✓" : ""}
+            </div>
+          </div>
+        </div>
+
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+          <div style="font-size:0.7rem; color:#64748b; font-weight:700;">Level / XP / Medals</div>
+          <div style="margin-top:2px; font-weight:700; color:#0f172a;">
+            Lv.${profile.level ?? "-"} <span style="font-size:0.72rem; color:#64748b; font-weight:600;">(${profile.xp !== null ? profile.xp.toLocaleString() : "-"} XP)</span>
+            <div style="font-size:0.72rem; color:#475569;">Medals: ${medalsTxt}</div>
+          </div>
+        </div>
+
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+          <div style="font-size:0.7rem; color:#64748b; font-weight:700;">คลับ (Club)</div>
+          <div style="margin-top:2px; font-weight:700; color:#3730a3;">
+            ${profile.club_tag ? `[${escapeHtml(profile.club_tag)}] Lv.${profile.club_level ?? "-"}` : "-"}
+          </div>
+        </div>
+
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+          <div style="font-size:0.7rem; color:#64748b; font-weight:700;">ประเภทบัญชี / Steam</div>
+          <div style="margin-top:2px; font-weight:700; color:#0f172a;">
+            ${profile.is_pro ? `⭐ ${escapeHtml(profile.account_type || "Pro")}` : escapeHtml(profile.account_type || "Free")}
+            ${profile.has_steam_access ? ` • <span style="color:#0284c7;">Steam ✓</span>` : ""}
+          </div>
+        </div>
+
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+          <div style="font-size:0.7rem; color:#64748b; font-weight:700;">เปลี่ยนชื่อ / เปลี่ยนประเทศล่าสุด</div>
+          <div style="margin-top:2px; font-size:0.76rem; color:#334155;">
+            ชื่อ: <strong>${formatThaiDateShort(profile.last_nick_change)}</strong><br>
+            ประเทศ: <strong>${formatThaiDateShort(profile.last_country_change)}</strong>
+          </div>
+        </div>
+
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+          <div style="font-size:0.7rem; color:#64748b; font-weight:700;">สถานะแบน / ระงับ</div>
+          <div style="margin-top:2px; font-size:0.76rem; color:#334155;">
+            Ban: <strong style="color:${profile.is_banned ? "#dc2626" : "#15803d"};">${profile.is_banned ? "YES" : "No"}</strong> •
+            Chat: <strong style="color:${profile.chat_ban ? "#d97706" : "#15803d"};">${profile.chat_ban ? "Muted" : "OK"}</strong>
+            ${profile.suspended_until ? `<div>Suspend ถึง: <strong>${formatThaiDateTime(profile.suspended_until)}</strong></div>` : ""}
+          </div>
+        </div>
+      </div>
+
+      <details style="margin-top: 10px;">
+        <summary style="cursor:pointer; font-size:0.78rem; font-weight:700; color:#475569;">📄 ดูข้อมูล Raw JSON เต็มทุกฟิลด์</summary>
+        <pre style="margin-top:6px; max-height:220px; overflow:auto; background:#0f172a; color:#e2e8f0; padding:10px; border-radius:6px; font-size:0.74rem; line-height:1.4;">${escapeHtml(prettyJson)}</pre>
+      </details>
+    </div>
+  `;
+}
+
 window.openPlayerDirectoryModal = async function () {
   const modal = document.getElementById("playerDirectoryModal");
   document.getElementById("playerDirSearchInput").value = "";
+  const filterEl = document.getElementById("playerDirFilter");
+  const sortEl = document.getElementById("playerDirSort");
+  if (filterEl) filterEl.value = "all";
+  if (sortEl) sortEl.value = "name_asc";
   modal.classList.add("open");
   await loadPlayerDirectory();
 };
@@ -1944,42 +2172,91 @@ window.closePlayerDirectoryModal = function () {
 async function loadPlayerDirectory() {
   if (!adminDb) return;
   const tbody = document.getElementById("playerDirTableBody");
-  tbody.innerHTML = `<tr><td colspan="9" style="padding: 24px; text-align: center; color: #64748b;">⏳ กำลังโหลดรายชื่อผู้เล่น...</td></tr>`;
+  const noticeEl = document.getElementById("playerDirProfileNotice");
+  tbody.innerHTML = `<tr><td colspan="10" style="padding: 24px; text-align: center; color: #64748b;">⏳ กำลังโหลดรายชื่อผู้เล่นและโปรไฟล์...</td></tr>`;
+  if (noticeEl) noticeEl.style.display = "none";
 
   try {
-    const { data: players, error: pErr } = await fetchAllRows(() =>
-      adminDb
-        .from("players")
-        .select("id, username, updated_at")
-        .order("username", { ascending: true })
-        .order("id", { ascending: true })
-    );
+    const [playersRes, profilesRes, challengesRes, scoresRes] = await Promise.all([
+      fetchAllRows(() =>
+        adminDb
+          .from("players")
+          .select("id, username, updated_at")
+          .order("username", { ascending: true })
+          .order("id", { ascending: true })
+      ),
+      fetchAllRows(() =>
+        adminDb
+          .from("player_profiles")
+          .select("*")
+          .order("player_id", { ascending: true })
+      ),
+      fetchAllRows(() =>
+        adminDb
+          .from("challenges")
+          .select("id, game_type")
+          .order("id", { ascending: true })
+      ),
+      fetchAllRows(() =>
+        adminDb
+          .from("scores")
+          .select("id, challenge_id, player_id, r1, r2, r3, r4, r5, total_score")
+          .order("id", { ascending: true })
+      ),
+    ]);
 
-    if (pErr) throw pErr;
-    allDirectoryPlayers = players || [];
+    if (playersRes.error) throw playersRes.error;
+    if (scoresRes.error) throw scoresRes.error;
+
+    allDirectoryPlayers = playersRes.data || [];
     document.getElementById("playerDirTotalCount").textContent = allDirectoryPlayers.length;
 
-    const { data: challengesMeta } = await fetchAllRows(() =>
-      adminDb
-        .from("challenges")
-        .select("id, game_type")
-        .order("id", { ascending: true })
-    );
+    const profileMap = new Map();
+    let missingTable = false;
+    let latestSyncedAt = null;
+    if (profilesRes.error) {
+      if (isMissingPlayerProfilesError(profilesRes.error)) {
+        missingTable = true;
+      } else {
+        console.warn("Load player_profiles error:", profilesRes.error.message);
+      }
+    } else {
+      (profilesRes.data || []).forEach((pr) => {
+        profileMap.set(pr.player_id, pr);
+        if (pr.synced_at && (!latestSyncedAt || pr.synced_at > latestSyncedAt)) {
+          latestSyncedAt = pr.synced_at;
+        }
+      });
+    }
+
+    if (noticeEl) {
+      if (missingTable) {
+        noticeEl.style.background = "#fef3c7";
+        noticeEl.style.borderColor = "#f59e0b";
+        noticeEl.style.color = "#92400e";
+        noticeEl.innerHTML = `⚠️ ยังไม่พบตาราง <code>player_profiles</code> ใน Supabase — กรุณารัน SQL จากไฟล์ <code>supabase_schema.sql</code> ใน SQL Editor แล้วกดรัน Workflow <strong>Sync Player Profiles</strong> บน GitHub Actions`;
+        noticeEl.style.display = "block";
+      } else if (profileMap.size === 0) {
+        noticeEl.style.background = "#eff6ff";
+        noticeEl.style.borderColor = "#bfdbfe";
+        noticeEl.style.color = "#1e3a8a";
+        noticeEl.innerHTML = `ℹ️ ยังไม่มีข้อมูลโปรไฟล์ที่ซิงค์ไว้ — เข้า GitHub → Actions → กดรัน <strong>Sync Player Profiles</strong> (หรือรัน <code>npm run sync-profiles</code>) เพื่อดึง Rating / Level / วันสร้างบัญชี / Club / Ban`;
+        noticeEl.style.display = "block";
+      } else {
+        noticeEl.style.background = "#f0fdf4";
+        noticeEl.style.borderColor = "#bbf7d0";
+        noticeEl.style.color = "#166534";
+        noticeEl.innerHTML = `✅ มีข้อมูลโปรไฟล์ GeoGuessr แล้ว <strong>${profileMap.size}</strong> / ${allDirectoryPlayers.length} คน (อัปเดตล่าสุด: ${formatThaiDateTime(latestSyncedAt)})`;
+        noticeEl.style.display = "block";
+      }
+    }
 
     const chTypeMap = new Map();
-    (challengesMeta || []).forEach((c) => chTypeMap.set(c.id, getGameType(c)));
+    (challengesRes.data || []).forEach((c) => chTypeMap.set(c.id, getGameType(c)));
 
-    const { data: scores, error: scErr } = await fetchAllRows(() =>
-      adminDb
-        .from("scores")
-        .select("id, challenge_id, player_id, r1, r2, r3, r4, r5, total_score")
-        .order("id", { ascending: true })
-    );
-
-    if (scErr) throw scErr;
-
+    const scores = scoresRes.data || [];
     const scoresByChallenge = new Map();
-    (scores || []).forEach((s) => {
+    scores.forEach((s) => {
       if (!scoresByChallenge.has(s.challenge_id)) scoresByChallenge.set(s.challenge_id, []);
       scoresByChallenge.get(s.challenge_id).push(s);
     });
@@ -1990,7 +2267,7 @@ async function loadPlayerDirectory() {
     });
 
     const statsMap = new Map();
-    (scores || []).forEach((s) => {
+    scores.forEach((s) => {
       if (!statsMap.has(s.player_id)) {
         statsMap.set(s.player_id, { maps: 0, count5k: 0, count25k: 0, mapWins: 0, roundWins: 0 });
       }
@@ -2014,51 +2291,168 @@ async function loadPlayerDirectory() {
 
     allDirectoryPlayers.forEach((p) => {
       p.stats = statsMap.get(p.id) || { maps: 0, count5k: 0, count25k: 0, mapWins: 0, roundWins: 0 };
+      p.profile = profileMap.get(p.id) || null;
     });
 
     renderPlayerDirectoryList();
   } catch (err) {
     console.error("Load player directory error:", err);
-    tbody.innerHTML = `<tr><td colspan="9" style="padding: 24px; text-align: center; color: red;">Error: ${escapeHtml(err.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" style="padding: 24px; text-align: center; color: red;">Error: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
 window.renderPlayerDirectoryList = function () {
-  const filter = (document.getElementById("playerDirSearchInput").value || "").trim().toLowerCase();
+  const query = (document.getElementById("playerDirSearchInput")?.value || "").trim().toLowerCase();
+  const filterVal = document.getElementById("playerDirFilter")?.value || "all";
+  const sortVal = document.getElementById("playerDirSort")?.value || "name_asc";
   const tbody = document.getElementById("playerDirTableBody");
+  const shownEl = document.getElementById("playerDirShownCount");
 
   const filtered = allDirectoryPlayers.filter((p) => {
-    if (!filter) return true;
-    return (p.username || "").toLowerCase().includes(filter) || (p.id || "").toLowerCase().includes(filter);
+    const pr = p.profile;
+    if (query) {
+      const hay = [
+        p.username || "",
+        p.id || "",
+        pr?.nick || "",
+        pr?.club_tag || "",
+        pr?.country_code || "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+
+    if (filterVal === "new_account") {
+      return Boolean(pr && getAccountAgeInfo(pr.account_created_at)?.isNew);
+    }
+    if (filterVal === "banned") {
+      return Boolean(pr && (pr.is_banned || pr.chat_ban || isProfileSuspended(pr)));
+    }
+    if (filterVal === "renamed") {
+      return Boolean(pr?.nick && pr.nick !== p.username);
+    }
+    if (filterVal === "pro") {
+      return Boolean(pr?.is_pro);
+    }
+    if (filterVal === "free") {
+      return Boolean(pr && !pr.is_pro);
+    }
+    if (filterVal === "has_club") {
+      return Boolean(pr?.club_tag);
+    }
+    if (filterVal === "missing_profile") {
+      return !pr;
+    }
+    return true;
   });
 
+  filtered.sort((a, b) => {
+    const pa = a.profile;
+    const pb = b.profile;
+    switch (sortVal) {
+      case "rating_desc":
+        return (pb?.competitive_rating ?? -1) - (pa?.competitive_rating ?? -1);
+      case "level_desc":
+        return (pb?.level ?? -1) - (pa?.level ?? -1);
+      case "created_desc": {
+        const ta = pa?.account_created_at ? new Date(pa.account_created_at).getTime() : 0;
+        const tb = pb?.account_created_at ? new Date(pb.account_created_at).getTime() : 0;
+        return tb - ta;
+      }
+      case "created_asc": {
+        const ta = pa?.account_created_at ? new Date(pa.account_created_at).getTime() : Number.MAX_SAFE_INTEGER;
+        const tb = pb?.account_created_at ? new Date(pb.account_created_at).getTime() : Number.MAX_SAFE_INTEGER;
+        return ta - tb;
+      }
+      case "maps_desc":
+        return (b.stats?.maps || 0) - (a.stats?.maps || 0);
+      case "map_wins_desc":
+        return (b.stats?.mapWins || 0) - (a.stats?.mapWins || 0);
+      case "round_wins_desc":
+        return (b.stats?.roundWins || 0) - (a.stats?.roundWins || 0);
+      case "name_asc":
+      default:
+        return (a.username || "").localeCompare(b.username || "");
+    }
+  });
+
+  if (shownEl) shownEl.textContent = filtered.length;
+
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" style="padding: 24px; text-align: center; color: #94a3b8;">ไม่พบผู้เล่นที่ค้นหา</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" style="padding: 24px; text-align: center; color: #94a3b8;">ไม่พบผู้เล่นที่ตรงกับเงื่อนไข</td></tr>`;
     return;
   }
 
   tbody.innerHTML = filtered
     .map((p, idx) => {
-      const mapWinsTag = p.stats.mapWins > 0 
-        ? `<span style="font-weight: 800; color: #b45309;">${p.stats.mapWins} 🥇</span>` 
-        : `<span style="color: #94a3b8;">0</span>`;
-      const roundWinsTag = p.stats.roundWins > 0 
-        ? `<span style="font-weight: 800; color: #0284c7;">${p.stats.roundWins} 🎯</span>` 
-        : `<span style="color: #94a3b8;">0</span>`;
+      const pr = p.profile;
+      const mapWinsTag =
+        p.stats.mapWins > 0
+          ? `<span style="font-weight: 800; color: #b45309;">${p.stats.mapWins} 🥇</span>`
+          : `<span style="color: #94a3b8;">0</span>`;
+      const roundWinsTag =
+        p.stats.roundWins > 0
+          ? `<span style="font-weight: 800; color: #0284c7;">${p.stats.roundWins} 🎯</span>`
+          : `<span style="color: #94a3b8;">0</span>`;
+
+      const avatarUrl = pr?.pin_url ? getGeoGuessrImageUrl(pr.pin_url, 48) : "";
+      const avatarHtml = avatarUrl
+        ? `<img src="${escapeHtml(avatarUrl)}" alt="" width="28" height="28" loading="lazy" style="border-radius:50%; object-fit:cover; border:1px solid #cbd5e1; background:#f1f5f9; flex-shrink:0;" onerror="this.style.display='none';">`
+        : "";
+      const flagHtml = pr?.country_code
+        ? `<img src="https://flagcdn.com/24x18/${escapeHtml(pr.country_code.toLowerCase())}.png" width="18" height="13" loading="lazy" style="vertical-align:middle; border-radius:2px; border:1px solid #e2e8f0; margin-right:4px;" alt="${escapeHtml(pr.country_code.toUpperCase())}">`
+        : "";
+
+      const badgesHtml = buildPlayerStatusBadgesHtml(p, pr);
+
+      const ratingHtml =
+        pr && pr.competitive_rating !== null && pr.competitive_rating !== undefined
+          ? `<div style="font-weight:800; color:#00247d;">${pr.competitive_rating.toLocaleString()}</div>` +
+            `<div style="font-size:0.68rem; color:#64748b;">Elo ${pr.competitive_elo !== null ? pr.competitive_elo.toLocaleString() : "-"}</div>`
+          : `<span style="color:#94a3b8;">-</span>`;
+
+      const levelHtml =
+        pr && pr.level !== null && pr.level !== undefined
+          ? `<span style="font-weight:700; color:#334155;">Lv.${pr.level}</span>`
+          : `<span style="color:#94a3b8;">-</span>`;
+
+      let createdHtml = `<span style="color:#94a3b8;">-</span>`;
+      if (pr?.account_created_at) {
+        const age = getAccountAgeInfo(pr.account_created_at);
+        const ageColor = age?.isNew ? "#dc2626" : "#64748b";
+        const ageWeight = age?.isNew ? "800" : "600";
+        createdHtml = `<div style="font-size:0.78rem; color:#1e293b; font-weight:600;">${formatThaiDateShort(pr.account_created_at)}</div>` +
+          (age ? `<div style="font-size:0.69rem; color:${ageColor}; font-weight:${ageWeight};">${age.label}</div>` : "");
+      }
 
       return `
         <tr style="border-bottom: 1px solid #e2e8f0;">
           <td style="text-align: center; color: #64748b;">${idx + 1}</td>
-          <td style="text-align: left; padding: 8px 12px; font-weight: bold; color: #00247d;">${escapeHtml(p.username)}</td>
-          <td style="text-align: center; font-family: monospace; font-size: 0.78rem; color: #64748b;">${escapeHtml(p.id)}</td>
-          <td style="text-align: center;">${p.stats.maps} แมพ</td>
+          <td style="text-align: left; padding: 7px 10px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              ${avatarHtml}
+              <div style="min-width:0;">
+                <div style="font-weight: bold; color: #00247d;">${flagHtml}${escapeHtml(p.username)}</div>
+                <div style="font-family: monospace; font-size: 0.68rem; color: #94a3b8;">${escapeHtml(p.id)}</div>
+                ${badgesHtml ? `<div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:3px;">${badgesHtml}</div>` : ""}
+              </div>
+            </div>
+          </td>
+          <td style="text-align: center;">${ratingHtml}</td>
+          <td style="text-align: center;">${levelHtml}</td>
+          <td style="text-align: center;">${createdHtml}</td>
+          <td style="text-align: center;">${p.stats.maps}</td>
           <td style="text-align: center;">${mapWinsTag}</td>
           <td style="text-align: center;">${roundWinsTag}</td>
-          <td style="text-align: center; font-weight: bold; color: #16a34a;">${p.stats.count5k}</td>
-          <td style="text-align: center; font-weight: bold; color: #b45309;">${p.stats.count25k}</td>
           <td style="text-align: center;">
-            <button class="btn" style="background: #0284c7; padding: 4px 8px; font-size: 0.75rem;" onclick="openAdminPlayerProfile('${p.id}')">
-              🔍 ดูประวัติทั้งหมด
+            <span style="font-weight:bold; color:#16a34a;">${p.stats.count5k}</span>
+            <span style="color:#cbd5e1;"> / </span>
+            <span style="font-weight:bold; color:#b45309;">${p.stats.count25k}</span>
+          </td>
+          <td style="text-align: center;">
+            <button class="btn" style="background: #0284c7; padding: 4px 8px; font-size: 0.74rem;" onclick="openAdminPlayerProfile('${escapeHtml(p.id)}')">
+              🔍 ดูโปรไฟล์
             </button>
           </td>
         </tr>
@@ -2073,6 +2467,9 @@ window.openAdminPlayerProfile = async function (playerId) {
   const usernameEl = document.getElementById("admProfUsername");
   const idSub = document.getElementById("admProfIdSub");
   const geoguessrLink = document.getElementById("admProfGeoguessrLink");
+  const avatarEl = document.getElementById("admProfAvatar");
+  const badgesEl = document.getElementById("admProfBadges");
+  const geoSectionEl = document.getElementById("admProfGeoSection");
   const weeksPlayedEl = document.getElementById("admProfWeeksPlayed");
   const totalMapsEl = document.getElementById("admProfTotalMaps");
   const mapWinsEl = document.getElementById("admProfMapWins");
@@ -2084,24 +2481,52 @@ window.openAdminPlayerProfile = async function (playerId) {
   usernameEl.textContent = "Loading Profile...";
   idSub.textContent = `User ID: ${playerId}`;
   geoguessrLink.href = `https://www.geoguessr.com/user/${playerId}`;
+  if (avatarEl) {
+    avatarEl.style.display = "none";
+    avatarEl.src = "";
+  }
+  if (badgesEl) badgesEl.innerHTML = "";
+  if (geoSectionEl) geoSectionEl.innerHTML = `<div style="font-size:0.82rem; color:#64748b;">⏳ กำลังโหลดข้อมูลโปรไฟล์...</div>`;
   tbody.innerHTML = `<tr><td colspan="9" style="padding: 24px; text-align: center; color: #64748b;">กำลังโหลดประวัติทุกสัปดาห์...</td></tr>`;
 
   modal.classList.add("open");
 
   try {
-    const { data: scores, error: scErr } = await fetchAllRows(() =>
-      adminDb
-        .from("scores")
-        .select("id, challenge_id, player_id, r1, r2, r3, r4, r5, total_score, challenges(*, weeks(*)), players(username)")
-        .eq("player_id", playerId)
-        .order("id", { ascending: true })
-    );
+    const cachedPlayer = allDirectoryPlayers.find((p) => p.id === playerId) || null;
 
-    if (scErr) throw scErr;
+    const [scoresRes, profileRes] = await Promise.all([
+      fetchAllRows(() =>
+        adminDb
+          .from("scores")
+          .select("id, challenge_id, player_id, r1, r2, r3, r4, r5, total_score, challenges(*, weeks(*)), players(username)")
+          .eq("player_id", playerId)
+          .order("id", { ascending: true })
+      ),
+      cachedPlayer?.profile
+        ? Promise.resolve({ data: cachedPlayer.profile, error: null })
+        : adminDb.from("player_profiles").select("*").eq("player_id", playerId).maybeSingle(),
+    ]);
 
-    const allScores = scores || [];
-    const username = allScores[0]?.players?.username || "Player";
+    if (scoresRes.error) throw scoresRes.error;
+
+    const allScores = scoresRes.data || [];
+    const profile = !profileRes.error ? profileRes.data || null : null;
+    const username = allScores[0]?.players?.username || cachedPlayer?.username || profile?.nick || "Player";
     usernameEl.textContent = username;
+
+    if (avatarEl && profile?.pin_url) {
+      avatarEl.src = getGeoGuessrImageUrl(profile.pin_url, 128);
+      avatarEl.style.display = "block";
+      avatarEl.onerror = () => {
+        avatarEl.style.display = "none";
+      };
+    }
+    if (badgesEl) {
+      badgesEl.innerHTML = buildPlayerStatusBadgesHtml({ username, id: playerId }, profile);
+    }
+    if (geoSectionEl) {
+      geoSectionEl.innerHTML = buildAdminGeoProfileSectionHtml(profile);
+    }
 
     // Fetch all scores for the challenges this player participated in to compute Map Wins & Round Wins accurately
     const chIds = [...new Set(allScores.map((s) => s.challenge_id))];

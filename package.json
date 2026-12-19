@@ -6,6 +6,7 @@
   "scripts": {
     "sync": "node sync.js",
     "backfill-rounds": "node backfill-rounds.js",
+    "sync-profiles": "node sync-profiles.js",
     "test-discord": "node test-discord.js"
   },
   "dependencies": {

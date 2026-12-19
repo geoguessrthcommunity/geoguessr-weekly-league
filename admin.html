@@ -1041,46 +1041,76 @@
 
   <!-- 7. Modal รายชื่อผู้เล่นทั้งหมด & สถิติ (Player Directory) -->
   <div id="playerDirectoryModal" class="modal-backdrop">
-    <div class="edit-modal-box" style="max-width: 960px;">
+    <div class="edit-modal-box" style="max-width: 1240px;">
       <div
-        style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 16px;">
+        style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 12px;">
         <div>
-          <h2 style="color: var(--navy-primary); font-size: 1.3rem;">👥 ผู้เล่นทั้งหมด & สถิติ (Player Directory)</h2>
+          <h2 style="color: var(--navy-primary); font-size: 1.3rem;">👥 ผู้เล่นทั้งหมด & โปรไฟล์ (Player Directory)</h2>
           <p style="font-size: 0.85rem; color: #64748b; margin-top: 2px;">
-            ตรวจสอบสถิติผู้เล่นทุกคนในระบบ (แอดมินดูได้ทุกสัปดาห์ ทั้งสัปดาห์ปัจจุบันที่กำลังแข่งและที่ Freeze แล้ว)
+            ตรวจสอบสถิติและโปรไฟล์ GeoGuessr ผู้เล่นทุกคนในระบบ (แอดมินดูได้ทุกสัปดาห์ พร้อมเช็ก Smurf / Ban / Club / Rating)
           </p>
         </div>
         <button class="modal-close" onclick="closePlayerDirectoryModal()">&times;</button>
       </div>
 
-      <!-- Search bar -->
+      <!-- Profile Sync Status Notice -->
+      <div id="playerDirProfileNotice"
+        style="display: none; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; border-radius: 6px; padding: 8px 12px; font-size: 0.82rem; margin-bottom: 12px;">
+      </div>
+
+      <!-- Search + Filter + Sort bar -->
       <div
-        style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; background: #f8fafc; padding: 10px 14px; border-radius: 6px; border: 1px solid #e2e8f0;">
-        <div style="display: flex; gap: 8px; align-items: center; width: 60%;">
+        style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; background: #f8fafc; padding: 10px 14px; border-radius: 6px; border: 1px solid #e2e8f0;">
+        <div style="display: flex; gap: 8px; align-items: center; flex: 1; min-width: 240px;">
           <strong>🔍 ค้นหา:</strong>
-          <input type="text" id="playerDirSearchInput" placeholder="พิมพ์ชื่อผู้เล่น หรือ User ID..."
-            style="padding: 6px 10px; font-size: 0.9rem; border-radius: 4px; border: 1px solid #cbd5e1; width: 100%;"
+          <input type="text" id="playerDirSearchInput" placeholder="พิมพ์ชื่อ, ชื่อใน GG, คลับ, ประเทศ หรือ User ID..."
+            style="padding: 6px 10px; font-size: 0.88rem; border-radius: 4px; border: 1px solid #cbd5e1; width: 100%;"
             oninput="renderPlayerDirectoryList()">
         </div>
-        <div style="font-size: 0.85rem; color: #475569;">
-          ผู้เล่นทั้งหมด: <strong id="playerDirTotalCount">0</strong> คน
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <select id="playerDirFilter" onchange="renderPlayerDirectoryList()"
+            style="padding: 6px 8px; font-size: 0.82rem; border-radius: 4px; border: 1px solid #cbd5e1; background: white; font-family: inherit;">
+            <option value="all">ทั้งหมด</option>
+            <option value="new_account">🆕 ไอดีใหม่ (&lt;90 วัน / Smurf)</option>
+            <option value="banned">🚫 Banned / Suspended</option>
+            <option value="renamed">🔄 เปลี่ยนชื่อจากในระบบ</option>
+            <option value="pro">⭐ PRO / Unlimited</option>
+            <option value="free">บัญชี Free</option>
+            <option value="has_club">🏷️ มีคลับ</option>
+            <option value="missing_profile">❓ ยังไม่มีข้อมูลโปรไฟล์</option>
+          </select>
+          <select id="playerDirSort" onchange="renderPlayerDirectoryList()"
+            style="padding: 6px 8px; font-size: 0.82rem; border-radius: 4px; border: 1px solid #cbd5e1; background: white; font-family: inherit; font-weight: 600;">
+            <option value="name_asc">เรียง: ชื่อ A ➔ Z</option>
+            <option value="rating_desc">เรียง: Rating สูงสุด</option>
+            <option value="level_desc">เรียง: Level สูงสุด</option>
+            <option value="created_desc">เรียง: บัญชีใหม่สุด</option>
+            <option value="created_asc">เรียง: บัญชีเก่าสุด</option>
+            <option value="maps_desc">เรียง: แมพที่เล่นมากสุด</option>
+            <option value="map_wins_desc">เรียง: Map Wins มากสุด</option>
+            <option value="round_wins_desc">เรียง: Round Wins มากสุด</option>
+          </select>
+          <div style="font-size: 0.83rem; color: #475569; white-space: nowrap;">
+            แสดง: <strong id="playerDirShownCount">0</strong> / <strong id="playerDirTotalCount">0</strong> คน
+          </div>
         </div>
       </div>
 
       <!-- Table Container -->
-      <div style="max-height: 480px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 6px;">
-        <table class="rules-table" style="margin: 0; font-size: 0.85rem; width: 100%; border-collapse: collapse;">
+      <div style="max-height: 500px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 6px;">
+        <table class="rules-table" style="margin: 0; font-size: 0.84rem; width: 100%; border-collapse: collapse;">
           <thead>
             <tr style="background: #f1f5f9;">
-              <th style="width: 45px;">#</th>
-              <th style="text-align: left; padding: 8px 12px;">ชื่อผู้เล่น (Pseudo)</th>
-              <th style="width: 170px;">GeoGuessr User ID</th>
-              <th style="width: 80px;">แมพที่เล่น</th>
-              <th style="width: 90px; color: #b45309;">Map Wins 🥇</th>
-              <th style="width: 95px; color: #0284c7;">Round Wins 🎯</th>
-              <th style="width: 85px; color: #15803d;">5K Rounds</th>
-              <th style="width: 85px; color: #b45309;">25K Games</th>
-              <th style="width: 110px;">สถิติเจาะลึก</th>
+              <th style="width: 40px;">#</th>
+              <th style="text-align: left; padding: 8px 10px; min-width: 240px;">ผู้เล่น (Pseudo / Club / Status)</th>
+              <th style="width: 92px;">Rating</th>
+              <th style="width: 68px;">Level</th>
+              <th style="width: 118px;">สร้างบัญชี</th>
+              <th style="width: 78px;">แมพที่เล่น</th>
+              <th style="width: 82px; color: #b45309;">Map Wins 🥇</th>
+              <th style="width: 88px; color: #0284c7;">Round Wins 🎯</th>
+              <th style="width: 84px; color: #15803d;">5K / 25K</th>
+              <th style="width: 98px;">โปรไฟล์</th>
             </tr>
           </thead>
           <tbody id="playerDirTableBody">
@@ -1097,23 +1127,31 @@
 
   <!-- 8. Modal สถิติเจาะลึกผู้เล่นสำหรับแอดมิน (Admin Player Profile - All Weeks) -->
   <div id="adminPlayerModal" class="modal-backdrop" style="z-index: 2200;">
-    <div class="edit-modal-box" style="max-width: 880px;">
+    <div class="edit-modal-box" style="max-width: 980px;">
       <div
-        style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 16px;">
-        <div>
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <h2 id="admProfUsername" style="color: var(--navy-primary); font-size: 1.35rem; font-weight: 800;">Player
-              Profile</h2>
-            <a id="admProfGeoguessrLink" href="#" target="_blank" rel="noopener noreferrer" class="btn"
-              style="background: #00247d; font-size: 0.75rem; padding: 3px 8px;">
-              🔗 GeoGuessr Profile
-            </a>
+        style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 14px; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 12px; min-width: 0;">
+          <img id="admProfAvatar" src="" alt="Avatar"
+            style="display: none; width: 54px; height: 54px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold-accent); background: #f1f5f9; flex-shrink: 0;">
+          <div style="min-width: 0;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <h2 id="admProfUsername" style="color: var(--navy-primary); font-size: 1.35rem; font-weight: 800; margin: 0;">Player
+                Profile</h2>
+              <a id="admProfGeoguessrLink" href="#" target="_blank" rel="noopener noreferrer" class="btn"
+                style="background: #00247d; font-size: 0.75rem; padding: 3px 8px; text-decoration: none;">
+                🔗 GeoGuessr Profile
+              </a>
+            </div>
+            <div id="admProfIdSub" style="font-size: 0.75rem; color: #64748b; font-family: monospace; margin-top: 2px;">
+              ID: -</div>
+            <div id="admProfBadges" style="display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px;"></div>
           </div>
-          <div id="admProfIdSub" style="font-size: 0.75rem; color: #64748b; font-family: monospace; margin-top: 2px;">
-            ID: -</div>
         </div>
         <button class="modal-close" onclick="closeAdminPlayerModal()">&times;</button>
       </div>
+
+      <!-- GeoGuessr Profile Details Section -->
+      <div id="admProfGeoSection" style="margin-bottom: 16px;"></div>
 
       <!-- Stat Highlights Cards -->
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 16px;">

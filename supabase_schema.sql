@@ -141,6 +141,40 @@ CREATE TABLE IF NOT EXISTS challenge_rounds (
     UNIQUE(challenge_id, round_number)
 );
 
+-- 9. ตารางเก็บข้อมูลโปรไฟล์ผู้เล่นจาก GeoGuessr API (On-Demand Sync)
+-- ใช้แสดงในหน้าแอดมินเท่านั้น (ไม่เปิด Public Read เพื่อความเป็นส่วนตัวของผู้เล่น)
+CREATE TABLE IF NOT EXISTS player_profiles (
+    player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    nick TEXT DEFAULT '',
+    country_code TEXT DEFAULT '',
+    account_created_at TIMESTAMPTZ,
+    is_pro BOOLEAN DEFAULT false,
+    account_type TEXT DEFAULT '',
+    is_verified BOOLEAN DEFAULT false,
+    is_banned BOOLEAN DEFAULT false,
+    chat_ban BOOLEAN DEFAULT false,
+    is_bot BOOLEAN DEFAULT false,
+    is_creator BOOLEAN DEFAULT false,
+    suspended_until TIMESTAMPTZ,
+    level INT,
+    xp BIGINT,
+    competitive_rating INT,
+    competitive_elo INT,
+    competitive_division INT,
+    on_leaderboard BOOLEAN DEFAULT false,
+    club_tag TEXT DEFAULT '',
+    club_id TEXT DEFAULT '',
+    club_level INT,
+    pin_url TEXT DEFAULT '',
+    full_body_pin TEXT DEFAULT '',
+    border_url TEXT DEFAULT '',
+    last_nick_change TIMESTAMPTZ,
+    last_country_change TIMESTAMPTZ,
+    has_steam_access BOOLEAN DEFAULT false,
+    raw_profile JSONB NOT NULL DEFAULT '{}'::jsonb,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- สร้าง Indexes
 CREATE INDEX IF NOT EXISTS idx_challenges_week_id ON challenges(week_id);
 CREATE INDEX IF NOT EXISTS idx_challenges_map_subseed ON challenges(week_id, map_number, sub_seed_number);
@@ -150,6 +184,8 @@ CREATE INDEX IF NOT EXISTS idx_adjustments_challenge_id ON score_adjustments(cha
 CREATE INDEX IF NOT EXISTS idx_sync_requests_status ON sync_requests(status);
 CREATE INDEX IF NOT EXISTS idx_dq_week_id ON disqualified_players(week_id);
 CREATE INDEX IF NOT EXISTS idx_challenge_rounds_challenge_id ON challenge_rounds(challenge_id);
+CREATE INDEX IF NOT EXISTS idx_player_profiles_rating ON player_profiles(competitive_rating DESC NULLS LAST);
+CREATE INDEX IF NOT EXISTS idx_player_profiles_created ON player_profiles(account_created_at DESC NULLS LAST);
 
 -- เปิดระบบ Row Level Security (RLS)
 ALTER TABLE weeks ENABLE ROW LEVEL SECURITY;
@@ -162,6 +198,9 @@ ALTER TABLE disqualified_players ENABLE ROW LEVEL SECURITY;
 -- สำคัญ (Anti-Spoiler): เปิด RLS บน challenge_rounds โดยไม่มีนโยบาย Public SELECT
 -- เพื่อให้เฉพาะ service_role (หน้าแอดมินและสคริปต์ sync.js / backfill-rounds.js) เท่านั้นที่อ่านและเขียนพิกัดเฉลยได้
 ALTER TABLE challenge_rounds ENABLE ROW LEVEL SECURITY;
+-- สำคัญ (Privacy): เปิด RLS บน player_profiles โดยไม่มีนโยบาย Public SELECT
+-- เพื่อให้เฉพาะ service_role (หน้าแอดมินและสคริปต์ sync-profiles.js) เท่านั้นที่อ่านและเขียนข้อมูลโปรไฟล์ได้
+ALTER TABLE player_profiles ENABLE ROW LEVEL SECURITY;
 
 -- นโยบายให้อ่านข้อมูลได้แบบ Public (สำหรับหน้าเว็บ Netlify ผ่าน Anon Key)
 DO $$
