@@ -1507,8 +1507,65 @@ window.exportMasterCSV = async function () {
 };
 
 // ==========================================
-// 8.1 ส่งออกอันดับรายแมพทั้งหมดเป็น Excel (.xlsx) รูปแบบ Lobby (WxGy)
+// 8.1 ส่งออกอันดับรายแมพทั้งหมดเป็น Excel (.xlsx) รูปแบบ Lobby (WxGy) + Template แก้ไขชื่อ
 // ==========================================
+const LOBBY_EXPORT_ALIASES_KEY = "llgg_lobby_excel_name_aliases";
+const LOBBY_EXPORT_META_KEY = "llgg_lobby_excel_meta";
+
+const lobbyExportState = {
+  rawRows: [],
+  players: [],
+  playersById: new Map(),
+  draftAliases: new Map(),
+  weeksCount: 0,
+  lobbiesCount: 0,
+};
+
+function loadSavedLobbyAliases() {
+  try {
+    const raw = localStorage.getItem(LOBBY_EXPORT_ALIASES_KEY);
+    if (!raw) return new Map();
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== "object") return new Map();
+    const map = new Map();
+    Object.entries(obj).forEach(([k, v]) => {
+      if (typeof v === "string" && v.trim() !== "") {
+        map.set(k, v.trim());
+      }
+    });
+    return map;
+  } catch (e) {
+    return new Map();
+  }
+}
+
+function loadSavedLobbyMeta() {
+  try {
+    const raw = localStorage.getItem(LOBBY_EXPORT_META_KEY);
+    if (!raw) return { tourneynum: "19", tier: "D", region: "TH" };
+    const obj = JSON.parse(raw);
+    return {
+      tourneynum: obj?.tourneynum !== undefined && String(obj.tourneynum).trim() !== "" ? String(obj.tourneynum).trim() : "19",
+      tier: typeof obj?.tier === "string" && obj.tier.trim() !== "" ? obj.tier.trim() : "D",
+      region: typeof obj?.region === "string" && obj.region.trim() !== "" ? obj.region.trim() : "TH",
+    };
+  } catch (e) {
+    return { tourneynum: "19", tier: "D", region: "TH" };
+  }
+}
+
+function updateLobbyExportEditedCount() {
+  let edited = 0;
+  for (const p of lobbyExportState.players) {
+    const alias = lobbyExportState.draftAliases.get(p.playerId);
+    if (alias && alias !== p.username) edited++;
+  }
+  const editedEl = document.getElementById("lobbyExpEditedCount");
+  const totalEl = document.getElementById("lobbyExpPlayerCount");
+  if (editedEl) editedEl.textContent = String(edited);
+  if (totalEl) totalEl.textContent = String(lobbyExportState.players.length);
+}
+
 window.exportLobbyExcel = async function () {
   if (!adminDb) return;
   if (typeof XLSX === "undefined") {
@@ -1520,7 +1577,7 @@ window.exportLobbyExcel = async function () {
   const originalText = btn ? btn.innerHTML : "";
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = "⏳ กำลังสร้าง Excel...";
+    btn.innerHTML = "⏳ กำลังโหลดข้อมูล...";
   }
 
   try {
@@ -1565,8 +1622,10 @@ window.exportLobbyExcel = async function () {
       scoresByCh.get(s.challenge_id).push(s);
     });
 
-    const rows = [];
+    const rawRows = [];
+    const playerMetaMap = new Map();
     let weekIdx = 0;
+    let lobbiesCount = 0;
 
     for (const wk of weeks) {
       const wkChallenges = chByWeek.get(wk.id) || [];
@@ -1642,51 +1701,280 @@ window.exportLobbyExcel = async function () {
           p.rank = isTie ? aggList[idx - 1].rank : idx + 1;
         });
 
+        lobbiesCount++;
         const lobbyCode = `W${weekIdx}G${grp.mapNumber}`;
         for (const p of aggList) {
-          rows.push({
-            tourneynum: 19,
-            tier: "D",
-            Lobby: lobbyCode,
-            Rank: p.rank,
-            Team: p.username,
-            Region: "TH",
-            Score: p.ptsMap,
+          rawRows.push({
+            weekIdx,
+            mapNumber: grp.mapNumber,
+            lobbyCode,
+            rank: p.rank,
+            playerId: p.userId,
+            username: p.username,
+            score: p.ptsMap,
           });
+          if (!playerMetaMap.has(p.userId)) {
+            playerMetaMap.set(p.userId, { playerId: p.userId, username: p.username, lobbiesCount: 0 });
+          }
+          playerMetaMap.get(p.userId).lobbiesCount++;
         }
       }
     }
 
-    if (rows.length === 0) {
+    if (rawRows.length === 0) {
       alert("ยังไม่มีข้อมูลคะแนนในระบบที่จะส่งออก");
       return;
     }
 
-    const headers = ["tourneynum", "tier", "Lobby", "Rank", "Team", "Region", "Score"];
-    const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
-    ws["!cols"] = [
-      { wch: 12 },
-      { wch: 6 },
-      { wch: 10 },
-      { wch: 8 },
-      { wch: 24 },
-      { wch: 8 },
-      { wch: 10 },
-    ];
+    const playersList = Array.from(playerMetaMap.values()).sort((a, b) =>
+      a.username.localeCompare(b.username)
+    );
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Lobby Rankings");
+    lobbyExportState.rawRows = rawRows;
+    lobbyExportState.players = playersList;
+    lobbyExportState.playersById = new Map(playersList.map((p) => [p.playerId, p]));
+    lobbyExportState.weeksCount = weekIdx;
+    lobbyExportState.lobbiesCount = lobbiesCount;
 
-    const dateStr = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `llgg_lobby_rankings_${dateStr}.xlsx`);
+    // โหลดชื่อที่เคยบันทึกไว้ใน localStorage (เก็บเฉพาะชื่อที่ต่างจากชื่อเดิมในระบบ)
+    const savedAliases = loadSavedLobbyAliases();
+    lobbyExportState.draftAliases = new Map();
+    for (const [pid, alias] of savedAliases.entries()) {
+      const pMeta = lobbyExportState.playersById.get(pid);
+      if (!pMeta || alias !== pMeta.username) {
+        lobbyExportState.draftAliases.set(pid, alias);
+      }
+    }
+
+    const savedMeta = loadSavedLobbyMeta();
+    const tEl = document.getElementById("lobbyExpTourneyNum");
+    const tierEl = document.getElementById("lobbyExpTier");
+    const regEl = document.getElementById("lobbyExpRegion");
+    if (tEl) tEl.value = savedMeta.tourneynum;
+    if (tierEl) tierEl.value = savedMeta.tier;
+    if (regEl) regEl.value = savedMeta.region;
+
+    const searchEl = document.getElementById("lobbyExpSearchInput");
+    const onlyEditedEl = document.getElementById("lobbyExpOnlyEdited");
+    const statusEl = document.getElementById("lobbyExpSaveStatus");
+    const summaryEl = document.getElementById("lobbyExportSummary");
+    if (searchEl) searchEl.value = "";
+    if (onlyEditedEl) onlyEditedEl.checked = false;
+    if (statusEl) statusEl.textContent = "";
+    if (summaryEl) {
+      summaryEl.textContent = `พบ ${weekIdx} สัปดาห์ • ${lobbiesCount} Lobbies • ${playersList.length} ผู้เล่น • รวม ${rawRows.length.toLocaleString()} แถว (ชื่อที่บันทึกจะจำไว้ในเครื่องนี้เพื่อใช้ซ้ำครั้งถัดไป)`;
+    }
+
+    renderLobbyExportTable();
+    document.getElementById("lobbyExportModal")?.classList.add("open");
   } catch (err) {
     console.error("Export Lobby Excel error:", err);
-    alert("เกิดข้อผิดพลาดในการสร้างไฟล์ Excel: " + err.message);
+    alert("เกิดข้อผิดพลาดในการโหลดข้อมูล Excel: " + err.message);
   } finally {
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = originalText;
     }
+  }
+};
+
+window.closeLobbyExportModal = function () {
+  document.getElementById("lobbyExportModal")?.classList.remove("open");
+};
+
+window.renderLobbyExportTable = function () {
+  const tbody = document.getElementById("lobbyExportTableBody");
+  if (!tbody) return;
+
+  const query = (document.getElementById("lobbyExpSearchInput")?.value || "").trim().toLowerCase();
+  const onlyEdited = Boolean(document.getElementById("lobbyExpOnlyEdited")?.checked);
+
+  const filtered = lobbyExportState.players.filter((p) => {
+    const alias = lobbyExportState.draftAliases.get(p.playerId) || "";
+    const isEdited = Boolean(alias && alias !== p.username);
+    if (onlyEdited && !isEdited) return false;
+    if (query) {
+      const hay = `${p.username} ${alias} ${p.playerId}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  updateLobbyExportEditedCount();
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" style="padding: 24px; text-align: center; color: #94a3b8;">ไม่พบผู้เล่นที่ตรงกับเงื่อนไข</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered
+    .map((p, idx) => {
+      const alias = lobbyExportState.draftAliases.get(p.playerId) || "";
+      const isEdited = Boolean(alias && alias !== p.username);
+      const inputVal = isEdited ? alias : p.username;
+      const rowBg = isEdited ? "#fffbeb" : "";
+      const badgeHtml = isEdited
+        ? `<span style="display:inline-block; background:#fef3c7; color:#b45309; padding:2px 6px; border-radius:4px; font-size:0.72rem; font-weight:700; margin-right:4px;">✏️ แก้ไขแล้ว</span>` +
+          `<button type="button" class="btn" style="background:#e2e8f0; color:#334155; padding:2px 7px; font-size:0.72rem;" data-player-id="${escapeHtml(p.playerId)}" onclick="resetSingleLobbyAlias(this)">↩️ คืนค่า</button>`
+        : `<span style="color:#94a3b8; font-size:0.75rem;">ใช้ชื่อเดิม</span>`;
+
+      return `
+        <tr data-row-pid="${escapeHtml(p.playerId)}" style="border-bottom: 1px solid #e2e8f0; background: ${rowBg};">
+          <td style="text-align: center; color: #64748b;">${idx + 1}</td>
+          <td style="text-align: left; padding: 7px 10px;">
+            <div style="font-weight: 700; color: #00247d;">${escapeHtml(p.username)}</div>
+            <div style="font-size: 0.7rem; color: #94a3b8; font-family: monospace;">${escapeHtml(p.playerId)} • ${p.lobbiesCount} lobbies</div>
+          </td>
+          <td style="padding: 6px 10px;">
+            <input type="text" class="lobby-alias-input" data-player-id="${escapeHtml(p.playerId)}"
+              value="${escapeHtml(inputVal)}" placeholder="${escapeHtml(p.username)}"
+              oninput="onLobbyAliasInput(this)"
+              style="width: 100%; padding: 6px 9px; border: 1px solid ${isEdited ? "#d97706" : "#cbd5e1"}; border-radius: 4px; font-size: 0.86rem; font-family: inherit; background: white;">
+          </td>
+          <td class="lobby-alias-status" style="text-align: center; padding: 6px 8px; white-space: nowrap;">
+            ${badgeHtml}
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+};
+
+window.onLobbyAliasInput = function (inputEl) {
+  const playerId = inputEl?.getAttribute("data-player-id") || "";
+  const p = lobbyExportState.playersById.get(playerId);
+  if (!p) return;
+
+  const trimmed = String(inputEl.value || "").trim();
+  const isEdited = Boolean(trimmed !== "" && trimmed !== p.username);
+
+  if (isEdited) {
+    lobbyExportState.draftAliases.set(playerId, trimmed);
+  } else {
+    lobbyExportState.draftAliases.delete(playerId);
+  }
+
+  const row = inputEl.closest("tr");
+  if (row) {
+    row.style.background = isEdited ? "#fffbeb" : "";
+    inputEl.style.borderColor = isEdited ? "#d97706" : "#cbd5e1";
+    const statusCell = row.querySelector(".lobby-alias-status");
+    if (statusCell) {
+      statusCell.innerHTML = isEdited
+        ? `<span style="display:inline-block; background:#fef3c7; color:#b45309; padding:2px 6px; border-radius:4px; font-size:0.72rem; font-weight:700; margin-right:4px;">✏️ แก้ไขแล้ว</span>` +
+          `<button type="button" class="btn" style="background:#e2e8f0; color:#334155; padding:2px 7px; font-size:0.72rem;" data-player-id="${escapeHtml(p.playerId)}" onclick="resetSingleLobbyAlias(this)">↩️ คืนค่า</button>`
+        : `<span style="color:#94a3b8; font-size:0.75rem;">ใช้ชื่อเดิม</span>`;
+    }
+  }
+
+  const saveStatusEl = document.getElementById("lobbyExpSaveStatus");
+  if (saveStatusEl) saveStatusEl.textContent = "";
+  updateLobbyExportEditedCount();
+};
+
+window.resetSingleLobbyAlias = function (btnEl) {
+  const playerId = btnEl?.getAttribute("data-player-id") || "";
+  if (!playerId) return;
+  lobbyExportState.draftAliases.delete(playerId);
+  const saveStatusEl = document.getElementById("lobbyExpSaveStatus");
+  if (saveStatusEl) saveStatusEl.textContent = "";
+  renderLobbyExportTable();
+};
+
+window.resetAllLobbyAliases = function () {
+  if (lobbyExportState.draftAliases.size === 0) return;
+  if (!confirm("ต้องการล้างชื่อที่แก้ไขทั้งหมดกลับเป็นชื่อเดิมในระบบใช่หรือไม่?")) return;
+  lobbyExportState.draftAliases.clear();
+  const saveStatusEl = document.getElementById("lobbyExpSaveStatus");
+  if (saveStatusEl) saveStatusEl.textContent = "";
+  renderLobbyExportTable();
+};
+
+window.saveLobbyExportTemplate = function (silent = false) {
+  const aliasObj = {};
+  for (const [pid, alias] of lobbyExportState.draftAliases.entries()) {
+    const p = lobbyExportState.playersById.get(pid);
+    if (alias && alias.trim() !== "" && (!p || alias !== p.username)) {
+      aliasObj[pid] = alias.trim();
+    }
+  }
+
+  const tourneynumRaw = String(document.getElementById("lobbyExpTourneyNum")?.value ?? "").trim();
+  const tierRaw = String(document.getElementById("lobbyExpTier")?.value ?? "").trim();
+  const regionRaw = String(document.getElementById("lobbyExpRegion")?.value ?? "").trim();
+
+  const metaObj = {
+    tourneynum: tourneynumRaw !== "" ? tourneynumRaw : "19",
+    tier: tierRaw !== "" ? tierRaw : "D",
+    region: regionRaw !== "" ? regionRaw : "TH",
+  };
+
+  try {
+    localStorage.setItem(LOBBY_EXPORT_ALIASES_KEY, JSON.stringify(aliasObj));
+    localStorage.setItem(LOBBY_EXPORT_META_KEY, JSON.stringify(metaObj));
+  } catch (e) {
+    if (!silent) alert("ไม่สามารถบันทึก Template ลงเบราว์เซอร์ได้: " + e.message);
+    return metaObj;
+  }
+
+  if (!silent) {
+    const statusEl = document.getElementById("lobbyExpSaveStatus");
+    if (statusEl) {
+      statusEl.textContent = `✅ บันทึก Template เรียบร้อย! (${Object.keys(aliasObj).length} ชื่อที่แก้)`;
+      setTimeout(() => {
+        if (statusEl.textContent.startsWith("✅")) statusEl.textContent = "";
+      }, 3500);
+    }
+  }
+  return metaObj;
+};
+
+window.confirmDownloadLobbyExcel = function () {
+  if (typeof XLSX === "undefined") {
+    alert("ไม่สามารถโหลดไลบรารี SheetJS (XLSX) ได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่");
+    return;
+  }
+
+  const meta = saveLobbyExportTemplate(true);
+  const tourneyNumParsed = Number(meta.tourneynum);
+  const tourneyVal = Number.isFinite(tourneyNumParsed) ? tourneyNumParsed : meta.tourneynum;
+
+  const rows = lobbyExportState.rawRows.map((r) => ({
+    tourneynum: tourneyVal,
+    tier: meta.tier,
+    Lobby: r.lobbyCode,
+    Rank: r.rank,
+    Team: lobbyExportState.draftAliases.get(r.playerId) || r.username,
+    Region: meta.region,
+    Score: r.score,
+  }));
+
+  if (rows.length === 0) {
+    alert("ยังไม่มีข้อมูลที่จะส่งออก");
+    return;
+  }
+
+  const headers = ["tourneynum", "tier", "Lobby", "Rank", "Team", "Region", "Score"];
+  const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
+  ws["!cols"] = [
+    { wch: 12 },
+    { wch: 6 },
+    { wch: 10 },
+    { wch: 8 },
+    { wch: 24 },
+    { wch: 8 },
+    { wch: 10 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Lobby Rankings");
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(wb, `llgg_lobby_rankings_${dateStr}.xlsx`);
+
+  const statusEl = document.getElementById("lobbyExpSaveStatus");
+  if (statusEl) {
+    statusEl.textContent = `📥 บันทึก Template & ดาวน์โหลดไฟล์แล้ว (${rows.length.toLocaleString()} แถว)`;
   }
 };
 

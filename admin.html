@@ -1405,6 +1405,86 @@
     </div>
   </div>
 
+  <!-- 11. Modal ตั้งค่าชื่อผู้เล่นก่อน Export Excel (Lobby Template) -->
+  <div id="lobbyExportModal" class="modal-backdrop">
+    <div class="edit-modal-box" style="max-width: 860px;">
+      <div
+        style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 14px; gap: 10px;">
+        <div>
+          <h2 style="color: var(--navy-primary); font-size: 1.25rem; margin: 0;">📊 ตั้งค่าชื่อผู้เล่นก่อน Export Excel (Lobby Template)</h2>
+          <p id="lobbyExportSummary" style="font-size: 0.84rem; color: #64748b; margin-top: 3px;">กำลังเตรียมข้อมูล...</p>
+        </div>
+        <button class="modal-close" onclick="closeLobbyExportModal()">&times;</button>
+      </div>
+
+      <!-- Global Excel Columns Config -->
+      <div
+        style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px;">
+        <div>
+          <label for="lobbyExpTourneyNum" style="font-size: 0.78rem; margin-bottom: 4px; color: #475569;">tourneynum:</label>
+          <input type="number" id="lobbyExpTourneyNum" value="19"
+            style="width: 100%; padding: 6px 9px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.88rem; font-family: inherit;">
+        </div>
+        <div>
+          <label for="lobbyExpTier" style="font-size: 0.78rem; margin-bottom: 4px; color: #475569;">tier:</label>
+          <input type="text" id="lobbyExpTier" value="D"
+            style="width: 100%; padding: 6px 9px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.88rem; font-family: inherit;">
+        </div>
+        <div>
+          <label for="lobbyExpRegion" style="font-size: 0.78rem; margin-bottom: 4px; color: #475569;">Region:</label>
+          <input type="text" id="lobbyExpRegion" value="TH"
+            style="width: 100%; padding: 6px 9px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.88rem; font-family: inherit;">
+        </div>
+      </div>
+
+      <!-- Search & Filter Controls -->
+      <div
+        style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; background: #f1f5f9; padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e1;">
+        <div style="display: flex; gap: 10px; align-items: center; flex: 1; min-width: 240px; flex-wrap: wrap;">
+          <input type="text" id="lobbyExpSearchInput" placeholder="🔍 ค้นหาชื่อผู้เล่นในระบบ / ชื่อใน Excel / User ID..."
+            oninput="renderLobbyExportTable()"
+            style="padding: 6px 10px; font-size: 0.85rem; border-radius: 4px; border: 1px solid #cbd5e1; flex: 1; min-width: 200px;">
+          <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 0.82rem; font-weight: 600; color: #334155; cursor: pointer; white-space: nowrap;">
+            <input type="checkbox" id="lobbyExpOnlyEdited" onchange="renderLobbyExportTable()">
+            เฉพาะคนที่แก้ชื่อ
+          </label>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+          <span style="font-size: 0.82rem; color: #334155; white-space: nowrap;">
+            แก้ชื่อแล้ว <strong id="lobbyExpEditedCount" style="color: #b45309;">0</strong> / <strong id="lobbyExpPlayerCount">0</strong> คน
+          </span>
+          <button type="button" class="btn" style="background: #64748b; padding: 5px 10px; font-size: 0.78rem;"
+            onclick="resetAllLobbyAliases()">🔄 คืนค่าชื่อเดิมทั้งหมด</button>
+        </div>
+      </div>
+
+      <!-- Editable Player Name Mapping Table -->
+      <div style="max-height: 400px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 6px;">
+        <table class="rules-table" style="margin: 0; font-size: 0.84rem; width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr style="background: #f1f5f9; position: sticky; top: 0; z-index: 2;">
+              <th style="width: 45px; text-align: center; padding: 8px;">#</th>
+              <th style="text-align: left; padding: 8px 10px; width: 38%;">ชื่อในระบบ (System Pseudo)</th>
+              <th style="text-align: left; padding: 8px 10px;">ชื่อที่จะออกใน Excel (Team)</th>
+              <th style="width: 145px; text-align: center; padding: 8px;">สถานะ / รีเซ็ต</th>
+            </tr>
+          </thead>
+          <tbody id="lobbyExportTableBody"></tbody>
+        </table>
+      </div>
+
+      <div
+        style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; gap: 10px; flex-wrap: wrap;">
+        <span id="lobbyExpSaveStatus" style="font-size: 0.82rem; font-weight: 700; color: #15803d;"></span>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn" style="background: #94a3b8;" onclick="closeLobbyExportModal()">ยกเลิก</button>
+          <button type="button" class="btn" style="background: #0284c7;" onclick="saveLobbyExportTemplate(false)">💾 บันทึก Template ชื่อ</button>
+          <button type="button" class="btn" style="background: #15803d;" onclick="confirmDownloadLobbyExcel()">📥 บันทึก &amp; ดาวน์โหลด Excel (.xlsx)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="config.js"></script>
   <script src="admin.js"></script>
   <script src="admin-map.js"></script>
