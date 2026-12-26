@@ -18,6 +18,8 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" crossorigin="">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
+  <!-- SheetJS (xlsx) for Excel export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     body {
       background-color: #07162c;
@@ -610,6 +612,7 @@
           <button class="btn" style="background: #0d9488;" onclick="openPlayerDirectoryModal()">👥 ดูผู้เล่น &
             สถิติ</button>
           <button class="btn" style="background: #059669;" onclick="exportMasterCSV()">📥 Export CSV</button>
+          <button id="exportLobbyExcelBtn" class="btn" style="background: #15803d;" onclick="exportLobbyExcel()">📊 Export Excel (Lobby)</button>
           <a href="index.html" class="btn"
             style="background: var(--gold-accent); color: #0f172a; text-decoration: none;">← ไปหน้าตารางคะแนน</a>
           <button id="logoutBtn" class="btn" style="background: #475569;">🚪 ออกจากระบบ</button>

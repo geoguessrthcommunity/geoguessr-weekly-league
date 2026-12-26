@@ -1507,6 +1507,190 @@ window.exportMasterCSV = async function () {
 };
 
 // ==========================================
+// 8.1 ส่งออกอันดับรายแมพทั้งหมดเป็น Excel (.xlsx) รูปแบบ Lobby (WxGy)
+// ==========================================
+window.exportLobbyExcel = async function () {
+  if (!adminDb) return;
+  if (typeof XLSX === "undefined") {
+    alert("ไม่สามารถโหลดไลบรารี SheetJS (XLSX) ได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่");
+    return;
+  }
+
+  const btn = document.getElementById("exportLobbyExcelBtn");
+  const originalText = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = "⏳ กำลังสร้าง Excel...";
+  }
+
+  try {
+    const [weeksRes, challengesRes, scoresRes] = await Promise.all([
+      fetchAllRows(() =>
+        adminDb
+          .from("weeks")
+          .select("id, title, is_active, is_frozen")
+          .order("id", { ascending: true })
+      ),
+      fetchAllRows(() =>
+        adminDb
+          .from("challenges")
+          .select("id, week_id, seed_number, map_number, sub_seed_number, game_type, name")
+          .order("id", { ascending: true })
+      ),
+      fetchAllRows(() =>
+        adminDb
+          .from("scores")
+          .select("id, challenge_id, player_id, r1, r2, r3, r4, r5, total_score, players(username)")
+          .order("id", { ascending: true })
+      ),
+    ]);
+
+    if (weeksRes.error) throw weeksRes.error;
+    if (challengesRes.error) throw challengesRes.error;
+    if (scoresRes.error) throw scoresRes.error;
+
+    const weeks = weeksRes.data || [];
+    const challenges = challengesRes.data || [];
+    const scores = scoresRes.data || [];
+
+    const chByWeek = new Map();
+    challenges.forEach((c) => {
+      if (!chByWeek.has(c.week_id)) chByWeek.set(c.week_id, []);
+      chByWeek.get(c.week_id).push(c);
+    });
+
+    const scoresByCh = new Map();
+    scores.forEach((s) => {
+      if (!scoresByCh.has(s.challenge_id)) scoresByCh.set(s.challenge_id, []);
+      scoresByCh.get(s.challenge_id).push(s);
+    });
+
+    const rows = [];
+    let weekIdx = 0;
+
+    for (const wk of weeks) {
+      const wkChallenges = chByWeek.get(wk.id) || [];
+      const hasAnyScore = wkChallenges.some((c) => (scoresByCh.get(c.id) || []).length > 0);
+      if (!hasAnyScore) continue;
+
+      weekIdx++;
+
+      // จัดกลุ่ม Challenges ตาม Map (1..7)
+      const mapGroupsMap = new Map();
+      wkChallenges.forEach((c) => {
+        const m = getMapNum(c);
+        if (!mapGroupsMap.has(m)) {
+          mapGroupsMap.set(m, { mapNumber: m, seeds: [] });
+        }
+        mapGroupsMap.get(m).seeds.push(c);
+      });
+
+      const mapGroups = Array.from(mapGroupsMap.values()).sort((a, b) => a.mapNumber - b.mapNumber);
+
+      for (const grp of mapGroups) {
+        grp.seeds.sort((a, b) => getSubSeedNum(a) - getSubSeedNum(b));
+        const seedCount = grp.seeds.length;
+        const aggMap = new Map();
+
+        for (const ch of grp.seeds) {
+          const chScores = scoresByCh.get(ch.id) || [];
+          if (chScores.length === 0) continue;
+
+          const pList = chScores.map((s) => ({
+            userId: s.player_id,
+            username: s.players?.username || "Anonymous",
+            raw: [
+              Number(s.r1) || 0,
+              Number(s.r2) || 0,
+              Number(s.r3) || 0,
+              Number(s.r4) || 0,
+              Number(s.r5) || 0,
+              Number(s.total_score ?? ((s.r1 || 0) + (s.r2 || 0) + (s.r3 || 0) + (s.r4 || 0) + (s.r5 || 0))) || 0,
+            ],
+            phantoms: [],
+            points: [],
+            h2h: [],
+          }));
+
+          scoreSingleSeedList(pList, getGameType(ch));
+
+          for (const p of pList) {
+            if (!aggMap.has(p.userId)) {
+              aggMap.set(p.userId, {
+                userId: p.userId,
+                username: p.username,
+                sumPts: 0,
+                sumRaw: 0,
+              });
+            }
+            const agg = aggMap.get(p.userId);
+            agg.sumPts += p.ptsRounds;
+            agg.sumRaw += p.raw[5];
+          }
+        }
+
+        const aggList = Array.from(aggMap.values()).map((agg) => ({
+          ...agg,
+          ptsMap: Math.round(agg.sumPts / seedCount),
+        }));
+
+        if (aggList.length === 0) continue;
+
+        aggList.sort((a, b) => b.ptsMap - a.ptsMap || b.sumRaw - a.sumRaw);
+        aggList.forEach((p, idx) => {
+          const isTie = idx > 0 && aggList[idx - 1].ptsMap === p.ptsMap;
+          p.rank = isTie ? aggList[idx - 1].rank : idx + 1;
+        });
+
+        const lobbyCode = `W${weekIdx}G${grp.mapNumber}`;
+        for (const p of aggList) {
+          rows.push({
+            tourneynum: 19,
+            tier: "D",
+            Lobby: lobbyCode,
+            Rank: p.rank,
+            Team: p.username,
+            Region: "TH",
+            Score: p.ptsMap,
+          });
+        }
+      }
+    }
+
+    if (rows.length === 0) {
+      alert("ยังไม่มีข้อมูลคะแนนในระบบที่จะส่งออก");
+      return;
+    }
+
+    const headers = ["tourneynum", "tier", "Lobby", "Rank", "Team", "Region", "Score"];
+    const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
+    ws["!cols"] = [
+      { wch: 12 },
+      { wch: 6 },
+      { wch: 10 },
+      { wch: 8 },
+      { wch: 24 },
+      { wch: 8 },
+      { wch: 10 },
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Lobby Rankings");
+
+    const dateStr = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `llgg_lobby_rankings_${dateStr}.xlsx`);
+  } catch (err) {
+    console.error("Export Lobby Excel error:", err);
+    alert("เกิดข้อผิดพลาดในการสร้างไฟล์ Excel: " + err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalText;
+    }
+  }
+};
+
+// ==========================================
 // 9. กฎปรับคะแนนพิเศษ (Score Adjustments)
 // ==========================================
 let currentAdjWeekId = null;
